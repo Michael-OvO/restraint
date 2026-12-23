@@ -1,8 +1,10 @@
-# Probe study pre-registration: does training change the belief or the read-out? (DRAFT, not approved)
+# Probe study pre-registration: does training change the belief or the read-out? (APPROVED 2026-12-23)
 
 Direction chosen by the owner on 2026-12-23 (mechanism analysis as the main line). This file fixes the first
-experiment before any activation is extracted. **Status: draft. Nothing here is run on a paid GPU until the owner
-approves it; after approval it changes only by a dated owner amendment.**
+experiment before any activation is extracted. **Approved by the owner on 2026-12-23 ("批准，跑 fit"), after the activations were extracted and before any
+probe or read-out score was computed on real labels. From here it changes only by a dated owner amendment.** The run
+is on the Duke CS cluster (free department GPUs) at the owner's instruction, not on a rented node; section 9's price
+step does not apply.
 
 ## 1. Question
 
