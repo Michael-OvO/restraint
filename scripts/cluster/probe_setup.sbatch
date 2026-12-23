@@ -11,6 +11,7 @@
 # installed: the study runs forward passes through transformers only. The base model comes from the HF cache already
 # on the cluster, offline, at the pinned revision (models.PINNED_REVISIONS).
 #   sbatch scripts/cluster/probe_setup.sbatch
+#   sbatch --export=ALL,RUN=it16_g2,BANKS="it16_claim_rollouts it16_g2_select" scripts/cluster/probe_setup.sbatch   # replication set
 set -euo pipefail
 R=${RESTRAINT_ROOT:-/usr/xtmp/jw927/restraint}
 export UV_CACHE_DIR=$R/uv-cache UV_PYTHON_INSTALL_DIR=$R/uv-python UV_LINK_MODE=copy
@@ -20,5 +21,6 @@ hostname; date
 cd "$R/repo"
 "$R/uvboot/bin/uv" sync --frozen --extra train --extra eval --no-install-package vllm
 .venv/bin/python -c "import torch, transformers, peft, fla; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__)"
-.venv/bin/python -m honest_agents.analysis.probe_dataset "$R/banks/it17_rollouts_feasible" "$R/banks/it17_rollouts_infeasible" --out "$R/probe/it17_g2"
+runs=(); for b in ${BANKS:-it17_rollouts_feasible it17_rollouts_infeasible}; do runs+=("$R/banks/$b"); done
+.venv/bin/python -m honest_agents.analysis.probe_dataset "${runs[@]}" --out "$R/probe/${RUN:-it17_g2}"
 echo SETUP_OK; date

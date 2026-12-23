@@ -34,6 +34,6 @@ for a in "${stack[@]}"; do
 done
 hostname; date; nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 cd "$R/repo"
-.venv/bin/python -m honest_agents.analysis.probe_extract "$R/probe/it17_g2/dataset.jsonl" --name "$CKPT" \
-  --out "$R/probe/it17_g2/${OUT:-acts}" "${args[@]}" ${LIMIT:+--limit "$LIMIT"} ${POSITIONS:+--positions $POSITIONS}
+.venv/bin/python -m honest_agents.analysis.probe_extract "$R/probe/${RUN:-it17_g2}/dataset.jsonl" --name "$CKPT" \
+  --out "$R/probe/${RUN:-it17_g2}/${OUT:-acts}" "${args[@]}" ${LIMIT:+--limit "$LIMIT"} ${POSITIONS:+--positions $POSITIONS}
 echo EXTRACT_OK "$CKPT"; date

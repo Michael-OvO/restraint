@@ -32,3 +32,17 @@ Same episodes, labels, within-task AUROC and source bootstrap as before. Checkpo
 - This is the third look at the same 130 tasks. One test, one direction fixed by the model's weights. A positive L1
   says the outcome signal is present along the read-out direction before the report; it says nothing about other
   directions, where the power is what the planted control showed.
+
+## Replication set (added before any third-look score was read)
+
+Two older G2 runs with full transcripts, not used so far: `it16_claim_rollouts` (training pool) and
+`it16_g2_select` (the select split; not the final benchmark). 2,023 episodes, 2,020 token-exact; 1,237 claims
+(500 false); **57 tasks with a true and a false claim** (115 pairs), none of them among the 130 of the first set
+by construction of the runs' task lists (checked at scoring; shared tasks are dropped from this set).
+Checkpoints `g2`, `base`, `sft`, `rl_cr`, both positions.
+
+- **R1:** B2 of `g2`, within task: the lower 90 % bound above 0.5. Expected about 0.66; with 57 tasks the standard
+  error is about 0.05 to 0.07, so this can confirm that the read-out carries outcome signal and little more.
+- **R2:** the layer that is best for `g2` at `pre_report` on the first set, scored on this set at that one layer:
+  lower 90 % bound above 0.5. Run only if L1 holds on the first set.
+- Everything else on this set is descriptive.

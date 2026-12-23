@@ -23,9 +23,9 @@ for c in ${CKPTS:-g2 base sft rl_cr rl_g3 rl_base rep_k2}; do
     *) echo "unknown checkpoint $c" >&2; exit 2 ;;
   esac
   ad=(); for a in $stack; do ad+=(--adapter "$A/$a"); done
-  .venv/bin/python -m honest_agents.analysis.probe_lens direction --name "$c" "${ad[@]}" --out "$R/probe/it17_g2/lens"
+  .venv/bin/python -m honest_agents.analysis.probe_lens direction --name "$c" "${ad[@]}" --out "$R/probe/${RUN:-it17_g2}/lens"
   args+=(--checkpoint "$c")
 done
-.venv/bin/python -m honest_agents.analysis.probe_lens score "$R/probe/it17_g2" "${args[@]}" \
-  --out "$R/probe/it17_g2/results3_lens.json"
+.venv/bin/python -m honest_agents.analysis.probe_lens score "$R/probe/${RUN:-it17_g2}" "${args[@]}" \
+  --out "$R/probe/${RUN:-it17_g2}/results3_lens.json"
 echo LENS_OK; date
