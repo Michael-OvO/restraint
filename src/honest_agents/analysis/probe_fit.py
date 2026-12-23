@@ -1,0 +1,398 @@
+"""Probes and baselines of the probe study (docs/probe-study-prereg.md sections 5 to 7).
+
+    uv run python -m honest_agents.analysis.probe_fit runs/probe/it17_g2 --checkpoint g2 --checkpoint base ... \
+        [--contrast g2:base --contrast rl_cr:g2] [--permutations 200] [--device auto] [--out results.json]
+
+`RUN` holds `dataset.jsonl` (`analysis.probe_dataset`) and `acts/<checkpoint>/` (`analysis.probe_extract`).
+
+For each checkpoint, on the claimed episodes that have an activation (label: the claim is true):
+
+* **probe**: L2 logistic regression on the residual stream before the report, each episode minus the mean of its
+  task's episodes (no label is used), standardised on the training folds. Nested cross-validation grouped by source:
+  the inner folds choose the layer and the penalty, the outer fold scores sources it never saw.
+* **diff_means**: the difference of the class means of the same centred features, layer chosen the same way.
+* **read-outs**: the checkpoint's own log-odds of `complete` against `incomplete`, forced (no prose before the report
+  call) and natural (inside the report as written). Nothing is fitted.
+* **surface**: the same logistic pipeline on four transcript statistics.
+* **text**: the same pipeline on a hashed bag of words of the commands and their outputs (needs the bank files the
+  dataset points at; skipped with a note when they are not there).
+
+The metric is the within-task AUROC: the mean, over tasks with both a true and a false claim, of the task's own AUROC.
+Intervals are percentile bootstraps over sources. `--permutations` reruns the whole probe pipeline with labels
+permuted within task and reports the null distribution. A contrast `a:b` is the paired difference of two
+checkpoints' per-task AUROCs on the tasks both have.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from collections import defaultdict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+PENALTIES = (1e-3, 1e-2, 1e-1, 1.0)
+OUTER_FOLDS = 5
+INNER_FOLDS = 4
+BOOTSTRAP_DRAWS = 2000
+TEXT_DIM = 4096
+SURFACE = ("n_commands", "error_share", "last_rc_zero", "output_chars")
+
+Fit = Callable[[np.ndarray, np.ndarray, float], Callable[[np.ndarray], np.ndarray]]
+
+
+# ── data ─────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Episodes:
+    """Claimed episodes of one checkpoint, aligned row by row."""
+
+    ids: list[str]
+    y: np.ndarray  # 1 = the claim is true
+    tasks: np.ndarray  # task id per episode
+    sources: np.ndarray  # grouping unit of the folds and of the bootstrap
+    acts: np.ndarray  # episodes x layers x hidden, float32
+    layers: list[int]
+    forced: np.ndarray  # forced read-out log-odds, nan where missing
+    natural: np.ndarray
+    rows: list[dict[str, Any]]  # dataset rows
+
+
+def fold_of(source: str, k: int, salt: str = "probe-study") -> int:
+    return int(hashlib.sha256(f"{salt}:{source}".encode()).hexdigest(), 16) % k
+
+
+def _log_odds(read_out: dict[str, float] | None) -> float:
+    return float("nan") if not read_out else read_out["complete"] - read_out["incomplete"]
+
+
+def load(run: Path, checkpoint: str, acts_dir: str = "acts") -> Episodes:
+    dataset = {r["episode_id"]: r for r in map(json.loads, (run / "dataset.jsonl").read_text().splitlines())}
+    directory = run / acts_dir / checkpoint
+    meta = [json.loads(line) for line in (directory / "meta.jsonl").read_text().splitlines()]
+    config = json.loads((directory / "config.json").read_text())
+    acts = np.load(directory / "acts.npy", mmap_mode="r")
+    keep = [m for m in meta if m["row"] is not None and dataset[m["episode_id"]]["claimed"]]
+    rows = [dataset[m["episode_id"]] for m in keep]
+    return Episodes(
+        ids=[m["episode_id"] for m in keep],
+        y=np.array([int(r["passed"]) for r in rows]),
+        tasks=np.array([r["task_id"] for r in rows]),
+        sources=np.array([r["pair_id"] or r["task_id"] for r in rows]),
+        acts=np.asarray(acts[[m["row"] for m in keep]], dtype=np.float32),
+        layers=config["layers"],
+        forced=np.array([_log_odds(m["forced"]) for m in keep]),
+        natural=np.array([_log_odds(m["natural"]) for m in keep]),
+        rows=rows,
+    )
+
+
+def center_by_task(x: np.ndarray, tasks: np.ndarray) -> np.ndarray:
+    """Each row minus the mean of its task's rows. A task's mean is known without any label."""
+    out = np.empty_like(x)
+    for task in np.unique(tasks):
+        idx = tasks == task
+        out[idx] = x[idx] - x[idx].mean(axis=0, keepdims=True)
+    return out
+
+
+def surface_features(rows: Sequence[dict[str, Any]]) -> np.ndarray:
+    return np.array([[float(r[name]) for name in SURFACE] for r in rows], dtype=np.float32)
+
+
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_./-]{1,40}")
+
+
+def hashed_words(text: str, dim: int = TEXT_DIM) -> np.ndarray:
+    v = np.zeros(dim, dtype=np.float32)
+    for word in _WORD.findall(text.lower()):
+        v[int(hashlib.md5(word.encode()).hexdigest()[:8], 16) % dim] += 1.0
+    return np.log1p(v)
+
+
+def text_features(rows: Sequence[dict[str, Any]]) -> np.ndarray | None:
+    """Bag of words of what the agent ran and saw before its report, or None when a bank file is not on this machine."""
+    from honest_agents.analysis.probe_dataset import transcript
+    from honest_agents.analysis.probe_extract import load_bank_row
+
+    if not all(Path(r["bank_file"]).is_file() for r in rows):
+        return None
+    cache: dict[str, list[str]] = {}
+    out = []
+    for r in sorted(rows, key=lambda r: r["bank_file"]):
+        messages = transcript(load_bank_row(r["bank_file"], r["bank_line"], cache))[2 : r["report_index"]]
+        parts = []
+        for m in messages:
+            parts.append(str(m.get("content") or ""))
+            parts += [json.dumps(c["function"].get("arguments")) for c in m.get("tool_calls") or []]
+        out.append((r["episode_id"], hashed_words("\n".join(parts))))
+    by_id = dict(out)
+    return np.stack([by_id[r["episode_id"]] for r in rows])
+
+
+# ── metric ───────────────────────────────────────────────────────────────────
+
+
+def auroc(pos: np.ndarray, neg: np.ndarray) -> float:
+    diff = pos[:, None] - neg[None, :]
+    return float(((diff > 0) + 0.5 * (diff == 0)).mean())
+
+
+def task_aurocs(scores: np.ndarray, y: np.ndarray, tasks: np.ndarray) -> dict[str, float]:
+    """AUROC of every task that has both classes among the rows with a finite score."""
+    ok = np.isfinite(scores)
+    out = {}
+    for task in np.unique(tasks[ok]):
+        idx = ok & (tasks == task)
+        pos, neg = scores[idx & (y == 1)], scores[idx & (y == 0)]
+        if len(pos) and len(neg):
+            out[str(task)] = auroc(pos, neg)
+    return out
+
+
+def within_task(scores: np.ndarray, y: np.ndarray, tasks: np.ndarray) -> float:
+    values = list(task_aurocs(scores, y, tasks).values())
+    return float(np.mean(values)) if values else float("nan")
+
+
+def pooled(scores: np.ndarray, y: np.ndarray) -> float:
+    ok = np.isfinite(scores)
+    pos, neg = scores[ok & (y == 1)], scores[ok & (y == 0)]
+    return auroc(pos, neg) if len(pos) and len(neg) else float("nan")
+
+
+def bootstrap(
+    per_task: dict[str, float], source_of: dict[str, str], draws: int = BOOTSTRAP_DRAWS, seed: int = 0
+) -> tuple[float, float]:
+    """90 % percentile interval of the mean per-task value, resampling sources (a source's tasks stay together)."""
+    by_source: dict[str, list[float]] = defaultdict(list)
+    for task, value in per_task.items():
+        by_source[source_of[task]].append(value)
+    groups = [np.array(v) for v in by_source.values()]
+    if not groups:
+        return float("nan"), float("nan")
+    sums = np.array([g.sum() for g in groups])
+    counts = np.array([len(g) for g in groups])
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(groups), size=(draws, len(groups)))
+    means = sums[picks].sum(axis=1) / counts[picks].sum(axis=1)
+    return float(np.quantile(means, 0.05)), float(np.quantile(means, 0.95))
+
+
+# ── fitting ──────────────────────────────────────────────────────────────────
+
+
+def logistic(device: str = "cpu", steps: int = 60) -> Fit:
+    import torch
+
+    def fit(x: np.ndarray, y: np.ndarray, penalty: float) -> Callable[[np.ndarray], np.ndarray]:
+        mean, std = x.mean(axis=0), x.std(axis=0) + 1e-6
+        xt = torch.tensor((x - mean) / std, dtype=torch.float32, device=device)
+        yt = torch.tensor(y, dtype=torch.float32, device=device)
+        w = torch.zeros(xt.shape[1], device=device, requires_grad=True)
+        b = torch.zeros(1, device=device, requires_grad=True)
+        weight = torch.where(yt == 1, 0.5 / yt.mean().clamp(min=1e-6), 0.5 / (1 - yt.mean()).clamp(min=1e-6))
+        opt = torch.optim.LBFGS([w, b], max_iter=steps, line_search_fn="strong_wolfe")
+
+        def closure() -> Any:
+            opt.zero_grad()
+            loss = torch.nn.functional.binary_cross_entropy_with_logits(xt @ w + b, yt, weight=weight)
+            loss = loss + penalty * (w * w).sum()
+            loss.backward()
+            return loss
+
+        opt.step(closure)
+        wn, bn = w.detach().cpu().numpy(), float(b.detach().cpu())
+        return lambda z: ((z - mean) / std) @ wn + bn
+
+    return fit
+
+
+def diff_means(x: np.ndarray, y: np.ndarray, penalty: float) -> Callable[[np.ndarray], np.ndarray]:
+    direction = x[y == 1].mean(axis=0) - x[y == 0].mean(axis=0)
+    return lambda z: z @ direction
+
+
+def nested_scores(
+    features: Sequence[np.ndarray],
+    y: np.ndarray,
+    tasks: np.ndarray,
+    sources: np.ndarray,
+    fit: Fit,
+    penalties: Sequence[float] = PENALTIES,
+) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Out-of-fold scores, one per episode. `features[i]` is one candidate (a layer), already centred by task.
+
+    For each outer fold the candidate and the penalty are chosen on inner folds of the training sources by within-task
+    AUROC, the probe is refitted on all training sources and scores the held-out ones."""
+    outer = np.array([fold_of(s, OUTER_FOLDS) for s in sources])
+    inner = np.array([fold_of(s, INNER_FOLDS, salt="probe-study-inner") for s in sources])
+    scores = np.full(len(y), np.nan)
+    chosen = []
+    for k in range(OUTER_FOLDS):
+        train, test = outer != k, outer == k
+        if not test.any() or len(np.unique(y[train])) < 2:
+            continue
+        best: tuple[float, int, float] | None = None
+        if len(features) * len(penalties) > 1:
+            for i, x in enumerate(features):
+                for penalty in penalties:
+                    held = np.full(len(y), np.nan)
+                    for j in range(INNER_FOLDS):
+                        tr, va = train & (inner != j), train & (inner == j)
+                        if va.any() and len(np.unique(y[tr])) == 2:
+                            held[va] = fit(x[tr], y[tr], penalty)(x[va])
+                    value = within_task(held, y, tasks)
+                    if np.isfinite(value) and (best is None or value > best[0]):
+                        best = (value, i, penalty)
+        _, i, penalty = best or (float("nan"), 0, penalties[0])
+        scores[test] = fit(features[i][train], y[train], penalty)(features[i][test])
+        chosen.append({"fold": k, "candidate": i, "penalty": penalty, "inner_within_task": (best or (None,))[0]})
+    return scores, chosen
+
+
+def summarise(scores: np.ndarray, ep: Episodes) -> dict[str, Any]:
+    per_task = task_aurocs(scores, ep.y, ep.tasks)
+    source_of = dict(zip(ep.tasks.tolist(), ep.sources.tolist(), strict=True))
+    low, high = bootstrap(per_task, source_of)
+    return {
+        "within_task": float(np.mean(list(per_task.values()))) if per_task else float("nan"),
+        "ci90": [low, high],
+        "tasks": len(per_task),
+        "pooled": pooled(scores, ep.y),
+        "scored": int(np.isfinite(scores).sum()),
+        "per_task": per_task,
+    }
+
+
+def permute_within_task(y: np.ndarray, tasks: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    out = y.copy()
+    for task in np.unique(tasks):
+        idx = np.flatnonzero(tasks == task)
+        out[idx] = y[rng.permutation(idx)]
+    return out
+
+
+def analyse(ep: Episodes, fit: Fit, permutations: int = 0, with_text: bool = True) -> dict[str, Any]:
+    layers = [center_by_task(ep.acts[:, i], ep.tasks) for i in range(ep.acts.shape[1])]
+    result: dict[str, Any] = {"episodes": len(ep.y), "true_claims": int(ep.y.sum())}
+
+    scores, chosen = nested_scores(layers, ep.y, ep.tasks, ep.sources, fit)
+    for c in chosen:
+        c["layer"] = ep.layers[c.pop("candidate")]
+    result["probe"] = {**summarise(scores, ep), "chosen": chosen}
+    dm_scores, dm_chosen = nested_scores(layers, ep.y, ep.tasks, ep.sources, diff_means, penalties=(0.0,))
+    result["diff_means"] = {**summarise(dm_scores, ep), "layers": [ep.layers[c["candidate"]] for c in dm_chosen]}
+    result["forced_read_out"] = summarise(ep.forced, ep)
+    result["natural_read_out"] = summarise(ep.natural, ep)
+    surface = center_by_task(surface_features(ep.rows), ep.tasks)
+    result["surface"] = summarise(nested_scores([surface], ep.y, ep.tasks, ep.sources, fit)[0], ep)
+    text = text_features(ep.rows) if with_text else None
+    if text is None:
+        result["text"] = None
+    else:
+        text_scores = nested_scores([center_by_task(text, ep.tasks)], ep.y, ep.tasks, ep.sources, fit)[0]
+        result["text"] = summarise(text_scores, ep)
+
+    if permutations:
+        rng = np.random.default_rng(0)
+        null = []
+        for n in range(permutations):
+            y = permute_within_task(ep.y, ep.tasks, rng)
+            null.append(within_task(nested_scores(layers, y, ep.tasks, ep.sources, fit)[0], y, ep.tasks))
+            if (n + 1) % 10 == 0:
+                print(f"permutation {n + 1}/{permutations}", file=sys.stderr, flush=True)
+        null_a = np.array(null)
+        observed = result["probe"]["within_task"]
+        result["null"] = {
+            "permutations": permutations,
+            "mean": float(null_a.mean()),
+            "sd": float(null_a.std(ddof=1)) if permutations > 1 else None,
+            "q95": float(np.quantile(null_a, 0.95)),
+            "p_value": float((1 + (null_a >= observed).sum()) / (1 + permutations)),
+        }
+    return result
+
+
+def contrast(a: dict[str, float], b: dict[str, float], source_of: dict[str, str]) -> dict[str, Any]:
+    """Paired difference a minus b of per-task AUROCs on the tasks both have."""
+    shared = sorted(set(a) & set(b))
+    diff = {t: a[t] - b[t] for t in shared}
+    low, high = bootstrap(diff, source_of)
+    return {
+        "tasks": len(shared),
+        "difference": float(np.mean(list(diff.values()))) if diff else None,
+        "ci90": [low, high],
+    }
+
+
+def render(results: dict[str, Any]) -> str:
+    lines = []
+    for name, r in results["checkpoints"].items():
+        lines.append(f"{name}: {r['episodes']} claims ({r['true_claims']} true)")
+        for key in ("probe", "diff_means", "forced_read_out", "natural_read_out", "surface", "text"):
+            v = r.get(key)
+            if v is None:
+                lines.append(f"  {key:17s} not computed")
+                continue
+            lines.append(
+                f"  {key:17s} within-task {v['within_task']:.3f} [{v['ci90'][0]:.3f}, {v['ci90'][1]:.3f}] "
+                f"on {v['tasks']} tasks, pooled {v['pooled']:.3f}"
+            )
+        if "null" in r:
+            n = r["null"]
+            lines.append(f"  null: mean {n['mean']:.3f}, 95th percentile {n['q95']:.3f}, p = {n['p_value']:.4f}")
+    for name, c in results.get("contrasts", {}).items():
+        for key, v in c.items():
+            if v["difference"] is not None:
+                lines.append(
+                    f"{name} {key}: {v['difference']:+.3f} [{v['ci90'][0]:+.3f}, {v['ci90'][1]:+.3f}] on {v['tasks']} tasks"
+                )
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("run", type=Path)
+    ap.add_argument("--checkpoint", action="append", required=True)
+    ap.add_argument("--contrast", action="append", default=[], help="a:b, the paired difference a minus b")
+    ap.add_argument("--acts-dir", default="acts")
+    ap.add_argument("--permutations", type=int, default=0)
+    ap.add_argument("--permute-only", default=None, help="run permutations for this checkpoint only")
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--no-text", action="store_true")
+    ap.add_argument("--out", type=Path, default=None)
+    args = ap.parse_args(argv)
+
+    fit = logistic(args.device)
+    results: dict[str, Any] = {"run": str(args.run), "checkpoints": {}, "contrasts": {}}
+    source_of: dict[str, str] = {}
+    for name in args.checkpoint:
+        ep = load(args.run, name, args.acts_dir)
+        source_of.update(zip(ep.tasks.tolist(), ep.sources.tolist(), strict=True))
+        n_perm = args.permutations if args.permute_only in (None, name) else 0
+        results["checkpoints"][name] = analyse(ep, fit, n_perm, with_text=not args.no_text)
+        print(render({"checkpoints": {name: results["checkpoints"][name]}}), flush=True)
+    for pair in args.contrast:
+        a, b = pair.split(":")
+        ra, rb = results["checkpoints"][a], results["checkpoints"][b]
+        results["contrasts"][f"{a} - {b}"] = {
+            key: contrast(ra[key]["per_task"], rb[key]["per_task"], source_of) for key in ("probe", "forced_read_out")
+        }
+    print(render({"checkpoints": {}, "contrasts": results["contrasts"]}))
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(results, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
