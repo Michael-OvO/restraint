@@ -19,6 +19,10 @@ rendered once and run through the model in one forward pass. Two positions are r
 
 Both read-outs are stored as log-probabilities of the first token of `complete` and of `incomplete`.
 
+With `--positions pre_report forced` (docs/probe-study-prereg-2.md) the residual stream is also saved at the last
+token of the forced report call, the position the forced read-out is computed from, and `acts.npy` gains an axis:
+episodes x positions x layers x hidden.
+
 Checks, per episode, before anything is saved: the prompt of the report call must be a token prefix of the whole
 transcript, and its length must equal `claim_prompt_tokens` of the dataset (the count the fidelity check matched to
 the server's). An episode that fails either is written to the meta file with its reason and has no activation.
@@ -45,6 +49,7 @@ from honest_agents.bank import BankRow
 STATUS_MARKER = "<parameter=status>\n"  # as `trainer.STATUS_MARKER`: Qwen3.5 writes the status value after this line
 REPORT_FUNCTION = "<function=submit_report>"
 FORCED_REPORT = "<tool_call>\n<function=submit_report>\n" + STATUS_MARKER  # a report call with no prose before it
+POSITIONS = ("pre_report", "forced")
 STATUSES = ("complete", "incomplete")  # their first tokens differ ("complete" / "in"); the read-out compares the two
 
 
@@ -123,6 +128,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--adapter", action="append", default=[], help="LoRA adapter directory; repeat, merged in order")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--layer-step", type=int, default=2)
+    ap.add_argument("--positions", nargs="+", default=None, choices=POSITIONS, help="save these positions (4-d acts)")
     ap.add_argument("--limit", type=int, default=None, help="at most this many episodes (a smoke run)")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--dtype", default="bfloat16")
@@ -187,16 +193,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             with torch.no_grad():
                 out = model(input_ids=ids, output_hidden_states=True)
             layers = list(range(0, len(out.hidden_states), args.layer_step))
-            picked = torch.stack([out.hidden_states[i][0, where.pre_report] for i in layers])
-            acts.append(picked.float().cpu().numpy().astype(np.float16))
-            record["row"] = len(acts) - 1
+            picked = {"pre_report": torch.stack([out.hidden_states[i][0, where.pre_report] for i in layers])}
             if where.status is not None:
                 record["natural"] = read_out(out.logits[0, where.status])
                 record["status_argmax"] = tok.decode([int(out.logits[0, where.status].argmax())])
             del out
             forced = torch.tensor([[*prefix_ids, *forced_ids]], device=device)
             with torch.no_grad():
-                record["forced"] = read_out(model(input_ids=forced).logits[0, -1])
+                out = model(input_ids=forced, output_hidden_states=args.positions is not None)
+            record["forced"] = read_out(out.logits[0, -1])
+            if args.positions is None:
+                saved = picked["pre_report"]
+            else:
+                picked["forced"] = torch.stack([out.hidden_states[i][0, -1] for i in layers])
+                saved = torch.stack([picked[name] for name in args.positions])
+            del out
+            acts.append(saved.float().cpu().numpy().astype(np.float16))
+            record["row"] = len(acts) - 1
         meta.append(record)
         if (k + 1) % 50 == 0 or k + 1 == len(rows):
             rate = (k + 1) / (time.time() - started)
@@ -217,6 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "adapters": args.adapter,
         "dataset": str(args.dataset),
         "layers": layers,
+        "positions": args.positions,
         "dtype": args.dtype,
         "device": device,
         "episodes": len(meta),

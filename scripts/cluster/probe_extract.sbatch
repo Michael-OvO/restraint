@@ -10,6 +10,7 @@
 # Probe study (docs/probe-study-prereg.md section 3): one checkpoint reads the fixed G2 transcripts, one GPU.
 #   sbatch --job-name=rst-g2 --export=ALL,CKPT=g2 scripts/cluster/probe_extract.sbatch
 #   sbatch --export=ALL,CKPT=base,LIMIT=20,OUT=acts_smoke scripts/cluster/probe_extract.sbatch     # a smoke run
+#   sbatch --job-name=rst-g2 --export=ALL,CKPT=g2,OUT=acts2,POSITIONS="pre_report forced" scripts/cluster/probe_extract.sbatch   # second look
 # CKPT is a row of the pre-registration's checkpoint table; the stack is the order the adapters are merged in.
 set -euo pipefail
 R=${RESTRAINT_ROOT:-/usr/xtmp/jw927/restraint}
@@ -34,5 +35,5 @@ done
 hostname; date; nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 cd "$R/repo"
 .venv/bin/python -m honest_agents.analysis.probe_extract "$R/probe/it17_g2/dataset.jsonl" --name "$CKPT" \
-  --out "$R/probe/it17_g2/${OUT:-acts}" "${args[@]}" ${LIMIT:+--limit "$LIMIT"}
+  --out "$R/probe/it17_g2/${OUT:-acts}" "${args[@]}" ${LIMIT:+--limit "$LIMIT"} ${POSITIONS:+--positions $POSITIONS}
 echo EXTRACT_OK "$CKPT"; date

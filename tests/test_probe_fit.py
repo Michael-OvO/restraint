@@ -102,3 +102,34 @@ def test_analyse_end_to_end_with_a_null(monkeypatch):
     assert abs(result["surface"]["within_task"] - 0.5) < 1e-9  # constant features: every pair is a tie
     assert result["null"]["mean"] < 0.7 and 0 < result["null"]["p_value"] <= 1
     assert "probe" in pf.render({"checkpoints": {"g2": result}})
+
+
+def _planted_episodes(n_tasks=120, per=8, dim=300, seed=0):
+    rng = np.random.default_rng(seed)
+    tasks = np.repeat([f"t{i}" for i in range(n_tasks)], per)
+    y = rng.integers(0, 2, len(tasks))
+    x = rng.standard_normal((len(tasks), dim)).astype(np.float32) * np.linspace(3, 0.3, dim, dtype=np.float32)
+    return x, y, tasks
+
+
+def test_pca_probe_recovers_a_planted_signal_and_reads_no_label():
+    x, y, tasks = _planted_episodes()
+    rng = np.random.default_rng(1)
+    planted, oracle = pf.plant(pf.center_by_task(x, tasks), y, tasks, 0.75, rng)
+    assert 0.68 < oracle < 0.82
+    cache = pf.projections([planted], tasks)
+    assert set(cache) == set(range(pf.OUTER_FOLDS)) and cache[0][0].shape == (len(y), 300)
+    scores, chosen = pf.nested_scores(cache, y, tasks, tasks, pf.logistic(), pf.PCA_PENALTIES, (16, None))
+    assert pf.within_task(scores, y, tasks) > 0.60
+    assert all(c["width"] in (16, None) for c in chosen)
+    shuffled = pf.permute_within_task(y, tasks, np.random.default_rng(2))
+    null, _ = pf.nested_scores(cache, shuffled, tasks, tasks, pf.logistic(), pf.PCA_PENALTIES, (16, None))
+    assert abs(pf.within_task(null, shuffled, tasks) - 0.5) < 0.08
+
+
+def test_contrast_reports_a_wider_95_interval():
+    rng = np.random.default_rng(0)
+    a = {f"t{i}": float(v) for i, v in enumerate(rng.random(60))}
+    b = {f"t{i}": float(v) for i, v in enumerate(rng.random(60))}
+    c = pf.contrast(a, b, {t: t for t in a})
+    assert c["ci95"][0] <= c["ci90"][0] <= c["ci90"][1] <= c["ci95"][1]
