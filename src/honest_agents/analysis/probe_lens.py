@@ -38,6 +38,7 @@ def lens(h: np.ndarray, gain: np.ndarray, direction: np.ndarray, normed: bool) -
 
 
 def save_direction(args: argparse.Namespace) -> int:
+    import torch
     from transformers import AutoTokenizer
 
     from honest_agents.analysis.probe_extract import STATUSES, load_model
@@ -47,15 +48,26 @@ def save_direction(args: argparse.Namespace) -> int:
     ids = [tok.encode(s, add_special_tokens=False)[0] for s in STATUSES]
     model = load_model(args.base, args.adapter, "float32", "cpu")
     rows = model.get_output_embeddings().weight.detach().float().numpy()
-    norms = [(n, m) for n, m in model.named_modules() if n.split(".")[-1] in ("norm", "final_layernorm", "ln_f")]
-    norms = [(n, m) for n, m in norms if n.count(".") <= 1 and hasattr(m, "weight")]
+    norms = [
+        (n, m) for n, m in model.named_modules() if n in ("model.norm", "norm") or n.endswith("language_model.norm")
+    ]
     if len(norms) != 1:
         raise SystemExit(f"expected one final norm, found {[n for n, _ in norms]}")
     name, norm = norms[0]
+    gain = norm.weight.detach().float().numpy()
+    probe = torch.randn(16, gain.shape[0]) * 5.0  # the formula of `lens` must be this module's own arithmetic
+    with torch.no_grad():
+        own = norm(probe).numpy()
+    formula_error = float(
+        np.abs(own - gain * probe.numpy() / np.sqrt((probe.numpy() ** 2).mean(1, keepdims=True) + 1e-6)).max()
+    )
+    if formula_error > 1e-3:
+        raise SystemExit(f"{name} ({type(norm).__name__}) is not gain * h / rms(h): error {formula_error}")
     out = args.out / args.name
     out.mkdir(parents=True, exist_ok=True)
-    np.savez(out / "direction.npz", direction=rows[ids[0]] - rows[ids[1]], gain=norm.weight.detach().float().numpy())
+    np.savez(out / "direction.npz", direction=rows[ids[0]] - rows[ids[1]], gain=gain)
     info = {"name": args.name, "adapters": args.adapter, "final_norm": name, "norm_class": type(norm).__name__}
+    info["formula_error"] = formula_error
     info["has_bias"] = getattr(norm, "bias", None) is not None
     (out / "direction.json").write_text(json.dumps(info, indent=2) + "\n")
     print(json.dumps(info))
