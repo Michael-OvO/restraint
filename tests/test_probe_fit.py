@@ -93,7 +93,9 @@ def test_analyse_end_to_end_with_a_null(monkeypatch):
         acts=np.stack([np.zeros_like(x), x], axis=1), layers=[0, 2],
         forced=x[:, 0].astype(float), natural=np.full(len(y), np.nan), rows=rows,
     )  # fmt: skip
-    result = pf.analyse(ep, pf.logistic(), permutations=5, with_text=False)
+    null = pf.null_values(ep, pf.logistic(), 5, seed=1)
+    assert len(null) == 5 and null != pf.null_values(ep, pf.logistic(), 5, seed=2)
+    result = pf.analyse(ep, pf.logistic(), null, with_text=False)
     assert result["probe"]["within_task"] > 0.85 and {c["layer"] for c in result["probe"]["chosen"]} == {2}
     assert result["forced_read_out"]["within_task"] > 0.85
     assert result["natural_read_out"]["tasks"] == 0 and result["text"] is None

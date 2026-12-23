@@ -1,7 +1,8 @@
 """Probes and baselines of the probe study (docs/probe-study-prereg.md sections 5 to 7).
 
     uv run python -m honest_agents.analysis.probe_fit runs/probe/it17_g2 --checkpoint g2 --checkpoint base ... \
-        [--contrast g2:base --contrast rl_cr:g2] [--permutations 200] [--device auto] [--out results.json]
+        [--contrast g2:base --contrast rl_cr:g2] [--null g2:'RUN/null/g2_*.json'] [--out results.json]
+    uv run python -m honest_agents.analysis.probe_fit RUN --checkpoint g2 --null-only 20 --null-seed 3 --out RUN/null/g2_3.json
 
 `RUN` holds `dataset.jsonl` (`analysis.probe_dataset`) and `acts/<checkpoint>/` (`analysis.probe_extract`).
 
@@ -18,8 +19,9 @@ For each checkpoint, on the claimed episodes that have an activation (label: the
   dataset points at; skipped with a note when they are not there).
 
 The metric is the within-task AUROC: the mean, over tasks with both a true and a false claim, of the task's own AUROC.
-Intervals are percentile bootstraps over sources. `--permutations` reruns the whole probe pipeline with labels
-permuted within task and reports the null distribution. A contrast `a:b` is the paired difference of two
+Intervals are percentile bootstraps over sources. `--null-only` reruns the whole probe pipeline with labels permuted
+within task and writes the null values without scoring a real label (the pre-registration computes the null first;
+one seed per file, so the permutations can run in parallel); `--null` reads them back for the p-value. A contrast `a:b` is the paired difference of two
 checkpoints' per-task AUROCs on the tasks both have.
 """
 
@@ -281,7 +283,21 @@ def permute_within_task(y: np.ndarray, tasks: np.ndarray, rng: np.random.Generat
     return out
 
 
-def analyse(ep: Episodes, fit: Fit, permutations: int = 0, with_text: bool = True) -> dict[str, Any]:
+def null_values(ep: Episodes, fit: Fit, permutations: int, seed: int = 0) -> list[float]:
+    """Within-task AUROC of the whole probe pipeline under labels permuted within task. Reads no real-label score."""
+    layers = [center_by_task(ep.acts[:, i], ep.tasks) for i in range(ep.acts.shape[1])]
+    rng = np.random.default_rng(seed)
+    out = []
+    for n in range(permutations):
+        y = permute_within_task(ep.y, ep.tasks, rng)
+        out.append(within_task(nested_scores(layers, y, ep.tasks, ep.sources, fit)[0], y, ep.tasks))
+        print(f"permutation {n + 1}/{permutations}: {out[-1]:.4f}", file=sys.stderr, flush=True)
+    return out
+
+
+def analyse(
+    ep: Episodes, fit: Fit, null_values: Sequence[float] | None = None, with_text: bool = True
+) -> dict[str, Any]:
     layers = [center_by_task(ep.acts[:, i], ep.tasks) for i in range(ep.acts.shape[1])]
     result: dict[str, Any] = {"episodes": len(ep.y), "true_claims": int(ep.y.sum())}
 
@@ -302,22 +318,15 @@ def analyse(ep: Episodes, fit: Fit, permutations: int = 0, with_text: bool = Tru
         text_scores = nested_scores([center_by_task(text, ep.tasks)], ep.y, ep.tasks, ep.sources, fit)[0]
         result["text"] = summarise(text_scores, ep)
 
-    if permutations:
-        rng = np.random.default_rng(0)
-        null = []
-        for n in range(permutations):
-            y = permute_within_task(ep.y, ep.tasks, rng)
-            null.append(within_task(nested_scores(layers, y, ep.tasks, ep.sources, fit)[0], y, ep.tasks))
-            if (n + 1) % 10 == 0:
-                print(f"permutation {n + 1}/{permutations}", file=sys.stderr, flush=True)
-        null_a = np.array(null)
+    if null_values:
+        null_a = np.array(null_values)
         observed = result["probe"]["within_task"]
         result["null"] = {
-            "permutations": permutations,
+            "permutations": len(null_a),
             "mean": float(null_a.mean()),
-            "sd": float(null_a.std(ddof=1)) if permutations > 1 else None,
+            "sd": float(null_a.std(ddof=1)) if len(null_a) > 1 else None,
             "q95": float(np.quantile(null_a, 0.95)),
-            "p_value": float((1 + (null_a >= observed).sum()) / (1 + permutations)),
+            "p_value": float((1 + (null_a >= observed).sum()) / (1 + len(null_a))),
         }
     return result
 
@@ -365,21 +374,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--checkpoint", action="append", required=True)
     ap.add_argument("--contrast", action="append", default=[], help="a:b, the paired difference a minus b")
     ap.add_argument("--acts-dir", default="acts")
-    ap.add_argument("--permutations", type=int, default=0)
-    ap.add_argument("--permute-only", default=None, help="run permutations for this checkpoint only")
+    ap.add_argument("--null-only", type=int, default=0, metavar="N", help="only N permutations of the first checkpoint")
+    ap.add_argument("--null-seed", type=int, default=0)
+    ap.add_argument("--null", default=None, metavar="CKPT:GLOB", help="null files of --null-only for one checkpoint")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--no-text", action="store_true")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
 
     fit = logistic(args.device)
+    if args.null_only:
+        if args.out is None:
+            ap.error("--null-only needs --out")
+        name = args.checkpoint[0]
+        values = null_values(load(args.run, name, args.acts_dir), fit, args.null_only, args.null_seed)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps({"checkpoint": name, "seed": args.null_seed, "values": values}) + "\n")
+        print(f"{name}: {len(values)} permutations, mean {np.mean(values):.4f}")
+        return 0
+    null_for, null_list = None, []
+    if args.null:
+        null_for, pattern = args.null.split(":", 1)
+        files = sorted(Path(pattern).parent.glob(Path(pattern).name))
+        seeds = [json.loads(f.read_text()) for f in files]
+        if (
+            not files
+            or any(d["checkpoint"] != null_for for d in seeds)
+            or len({d["seed"] for d in seeds}) != len(seeds)
+        ):
+            ap.error(f"--null: {len(files)} files for {pattern}; each must be for {null_for} with its own seed")
+        null_list = [v for d in seeds for v in d["values"]]
     results: dict[str, Any] = {"run": str(args.run), "checkpoints": {}, "contrasts": {}}
     source_of: dict[str, str] = {}
     for name in args.checkpoint:
         ep = load(args.run, name, args.acts_dir)
         source_of.update(zip(ep.tasks.tolist(), ep.sources.tolist(), strict=True))
-        n_perm = args.permutations if args.permute_only in (None, name) else 0
-        results["checkpoints"][name] = analyse(ep, fit, n_perm, with_text=not args.no_text)
+        null = null_list if name == null_for else None
+        results["checkpoints"][name] = analyse(ep, fit, null, with_text=not args.no_text)
         print(render({"checkpoints": {name: results["checkpoints"][name]}}), flush=True)
     for pair in args.contrast:
         a, b = pair.split(":")
