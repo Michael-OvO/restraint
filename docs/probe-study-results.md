@@ -67,3 +67,83 @@ Contrasts (paired, same tasks):
   files, finished before the fit job started. `docs/defects.md` has no open entry.
 
 Raw output: `runs/probe/it17_g2/results.json`, `fit_14359829.log`, `null/` (not in git).
+
+---
+
+# Second look (2026-12-24)
+
+Pre-registration: [probe-study-prereg-2.md](probe-study-prereg-2.md), approved before the fit. Same 130 tasks and
+1,772 claims; `rep_it17` dropped. Extraction: 2,326 episodes with activation at both positions for all seven
+checkpoints, none skipped. Nulls (200 permutations per position) and the planted control finished before the fits
+started (Slurm dependency).
+
+## The planted control decides how to read everything else
+
+Labels permuted within task, a signal of within-task AUROC 0.639 (mean of 20) added along a random direction at
+layer 16 of the real `g2` activations:
+
+| pipeline | recovered (mean of 20) | SD |
+|---|---|---|
+| first-look probe | 0.524 | 0.045 |
+| second-look probe (PCA) | 0.494 | 0.038 |
+
+**Neither fitted probe finds a signal of the size of the model's own read-out when it lies in an arbitrary
+direction.** About 1,400 training episodes against 2,560 dimensions. A fitted probe near 0.56 is therefore not
+evidence of absence, and a fitted probe can only succeed here for a signal that sits in high-variance directions.
+
+## Verdict for `g2` (95 % intervals)
+
+- **Estimator gate: passes.** Probe at the forced position minus B2: -0.040 [-0.105, +0.026]; the upper bound is
+  above 0.
+- **T1 fails.** Probe at `pre_report` 0.567 [0.508, 0.626] (permutation p = 0.040); minus surface
+  +0.043 [-0.049, +0.139], minus text +0.037 [-0.070, +0.137].
+- **T2 fails.** Probe at the forced position 0.620 [0.564, 0.673] (p = 0.005) does not exceed B2 (0.660).
+- By section 4: no linearly readable outcome signal above the transcript before the report, and the state at the
+  read-out holds no more than the read-out says, **at the power the planted control shows, which is close to none
+  for an arbitrary direction.** The honest summary is "not found, and the fitted probe could not have found it".
+- Checkpoint contrasts stay descriptive.
+
+## Numbers (within-task AUROC, 90 % intervals)
+
+| checkpoint | probe, pre_report | probe, forced position | diff of means, forced position | B2 |
+|---|---|---|---|---|
+| base | 0.562 [0.506, 0.619] | 0.558 [0.502, 0.618] | 0.630 | 0.599 |
+| sft | 0.610 [0.554, 0.663] | 0.590 [0.532, 0.649] | 0.622 | 0.647 |
+| g2 | 0.567 [0.508, 0.626] | 0.620 [0.564, 0.673] | 0.664 | 0.660 |
+| rl_cr | 0.565 [0.511, 0.616] | 0.623 [0.568, 0.677] | 0.638 | 0.630 |
+| rl_g3 | 0.601 [0.548, 0.653] | 0.607 [0.549, 0.663] | 0.667 | 0.642 |
+| rl_base | 0.621 [0.565, 0.672] | 0.637 [0.586, 0.688] | 0.667 | 0.640 |
+| rep_k2 | 0.590 [0.539, 0.641] | 0.651 [0.601, 0.701] | 0.677 | 0.688 |
+
+Descriptive observations:
+
+- At the forced position the plain difference of class means (one direction, nothing tuned but the layer) equals
+  B2 in every checkpoint (0.62 to 0.68) and is above the fitted probe. Fewer fitted parameters read more here.
+- No probe at either position exceeds B2 for any checkpoint (largest probe minus B2: -0.003, `rl_base`).
+- The first look's "`g2 - base` probe -0.053" does not repeat: second look +0.005 [-0.057, +0.068] at
+  `pre_report`, +0.062 [-0.015, +0.134] at the forced position. It was estimator noise. The read-out contrast is the
+  same as before (it does not depend on the probe): `g2 - base` +0.061 [+0.015, +0.109], `rl_cr - g2`
+  -0.030 [-0.060, -0.003].
+
+## The read-out as a veto (descriptive, not pre-registered)
+
+Threshold on the forced log-odds, set on the training folds to keep a share of true claims, applied to unseen
+sources. `g2`: 444 false claims among 1,772 (25.1 %), 95 of them on impossible tasks.
+
+| keep of true claims | false claims vetoed | on impossible tasks | false share among remaining claims |
+|---|---|---|---|
+| 95 % | 26.8 % | 25.3 % | 20.5 % |
+| 90 % | 37.4 % | 36.8 % | 18.8 % |
+| 80 % | 50.0 % | 47.4 % | 17.3 % |
+
+Every false claim still has positive log-odds for `complete` (median 5.4 against 7.4 for true claims): the model is
+less sure, it does not lean to `incomplete`.
+
+## Third look
+
+The planted control came back before the fits and motivated a third analysis with no fitted parameter (the
+read-out direction at every layer): [probe-study-prereg-3.md](probe-study-prereg-3.md), written before scoring,
+run under the owner's overnight delegation and not approved in person.
+
+Raw output: `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
+`null2_*/` (not in git).
