@@ -54,20 +54,25 @@ def save_direction(args: argparse.Namespace) -> int:
     if len(norms) != 1:
         raise SystemExit(f"expected one final norm, found {[n for n, _ in norms]}")
     name, norm = norms[0]
-    gain = norm.weight.detach().float().numpy()
-    probe = torch.randn(16, gain.shape[0]) * 5.0  # the formula of `lens` must be this module's own arithmetic
+    weight = norm.weight.detach().float().numpy()
+    probe = torch.randn(16, weight.shape[0]) * 5.0  # the formula of `lens` must be this module's own arithmetic
     with torch.no_grad():
         own = norm(probe).numpy()
-    formula_error = float(
-        np.abs(own - gain * probe.numpy() / np.sqrt((probe.numpy() ** 2).mean(1, keepdims=True) + 1e-6)).max()
-    )
+    unit = probe.numpy() / np.sqrt((probe.numpy() ** 2).mean(1, keepdims=True) + 1e-6)
+    errors = {
+        "weight": float(np.abs(own - weight * unit).max()),
+        "one_plus_weight": float(np.abs(own - (1 + weight) * unit).max()),
+    }
+    convention = min(errors, key=lambda k: errors[k])
+    formula_error = errors[convention]
     if formula_error > 1e-3:
-        raise SystemExit(f"{name} ({type(norm).__name__}) is not gain * h / rms(h): error {formula_error}")
+        raise SystemExit(f"{name} ({type(norm).__name__}) is not a plain RMS norm: errors {errors}")
+    gain = weight if convention == "weight" else 1 + weight
     out = args.out / args.name
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / "direction.npz", direction=rows[ids[0]] - rows[ids[1]], gain=gain)
     info = {"name": args.name, "adapters": args.adapter, "final_norm": name, "norm_class": type(norm).__name__}
-    info["formula_error"] = formula_error
+    info["formula_error"], info["gain_convention"] = formula_error, convention
     info["has_bias"] = getattr(norm, "bias", None) is not None
     (out / "direction.json").write_text(json.dumps(info, indent=2) + "\n")
     print(json.dumps(info))
