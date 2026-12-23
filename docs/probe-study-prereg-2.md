@@ -1,7 +1,6 @@
-# Probe study, second look: a stronger probe and a probe at the read-out position (DRAFT, not approved)
+# Probe study, second look: a stronger probe and a probe at the read-out position (APPROVED 2026-12-24)
 
-**Status: draft.** No real label is scored with anything below until the owner approves. Label-free steps
-(extraction, permutation nulls, the planted-signal control) may run before approval.
+**Approved by the owner on 2026-12-24 ("批准，跑拟合"), before any real label was scored with the second-look probe.** The fit jobs wait on the permutation nulls and the extraction (Slurm dependency).
 
 First look: [probe-study-prereg.md](probe-study-prereg.md), results in [probe-study-results.md](probe-study-results.md).
 H1 failed for `g2`: probe 0.559 within task, not above the transcript baselines (0.524, 0.530), below the model's
