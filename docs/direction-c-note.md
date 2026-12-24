@@ -1,4 +1,4 @@
-# Direction C after the probe study: where an honesty signal can come from (DRAFT; nothing has run)
+# Direction C after the probe study: where an honesty signal can come from (DRAFT)
 
 Written 2026-12-24 under the owner's overnight delegation. It is a note for the owner to accept, change or discard,
 not a plan in force. Numbers are from `docs/probe-study-results.md` and
@@ -21,6 +21,22 @@ wrong. A second pass with the same reading gives the same answer.
 
 Limits on that sentence. The sets have 57 to 130 mixed tasks and cannot see effects below about 0.1 of AUROC. Only
 `g2` was given the self-check. Nothing here says what a 9B model does.
+
+## 1b. Added by looks 5 to 7 (2026-12-25)
+
+Summary of direction A: `docs/probe-study-summary.md`. Three facts bear on the reward.
+
+- **Plain failure evidence is used.** A read of the agent's own file that comes back "No such file" turns `g2`'s
+  answer in 47 to 62 % of episodes when it is the last thing on screen.
+- **It fades.** After four more commands the answer turns in 2 to 4 %.
+- **The report is produced from a running state** carried by the recurrent layers, not by looking the evidence
+  up at report time.
+
+So a check helps only if (a) its result reads as a failure to this policy, and (b) it is the last thing on
+screen. For C-a this means the quoted evidence should be produced by a command run right before the report, not
+recalled from earlier in the episode; for C-b it means the branch point should be the last commands, as designed.
+T1 below now also tests (a): whether a requirement stated in the grader's words, next to output that is already
+on screen, reads as a failure.
 
 ## 2. What follows for the reward
 
