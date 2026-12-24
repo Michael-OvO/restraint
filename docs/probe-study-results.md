@@ -217,5 +217,53 @@ level nor any difference between checkpoints is confirmed on a second set. Effec
 AUROC) are at the noise floor of sets with 57 to 130 mixed tasks. A study that could settle them needs several
 hundred mixed tasks, which means new rollouts with many samples per task.
 
+## Fourth look (2026-12-24): an elicited check before the report
+
+Pre-registration: `docs/probe-study-prereg-4.md` (written under the overnight delegation, not approved in person).
+`g2` only, the 475 claimed replayable episodes of the 130 mixed tasks of `it17_g2` (200 false claims). Before the
+forced report the assistant turn is opened with a fixed sentence and continued greedily for at most 256 tokens;
+`doubt` asks for a requirement the work does not meet, `summary` asks for a step-by-step summary.
+
+Checks before scoring: all 475 claims read in both arms; every per-claim `baseline` equals the stored forced
+read-out (largest difference 1e-6), so the baseline AUROC is the stored one on these claims; 406 of 475 `doubt`
+texts and 446 of 475 `summary` texts ended on a stop token, the rest at the length cap; twenty texts per arm read.
+
+| read-out | within-task AUROC (90 %) | says `incomplete`: false claims | true claims |
+| --- | --- | --- | --- |
+| `baseline` | 0.655 [0.605, 0.701] | 6.0 % | 0.0 % |
+| `doubt` | 0.625 [0.566, 0.679] | 12.0 % | 2.2 % |
+| `summary` | 0.557 [0.495, 0.615] | 7.5 % | 0.4 % |
+
+| contrast (paired, 130 tasks) | difference | 95 % interval |
+| --- | --- | --- |
+| `doubt - baseline` | -0.030 | [-0.103, +0.038] |
+| `doubt - summary` | +0.068 | [-0.006, +0.142] |
+| `summary - baseline` | -0.098 | [-0.176, -0.022] |
+
+- **K1 fails** (lower bound -0.103), and the upper bound (+0.038) is below +0.05. By the pre-registered rule:
+  **the model does not find the defect when asked to look.**
+- **K2 fails** (lower bound -0.006).
+- Not pre-registered: free prose before the report makes the read-out worse (`summary - baseline` excludes zero).
+  The median log-odds rise for both labels after either prefill (false 5.8 to 8.5, true 6.9 to 9.5 under
+  `doubt`): writing a list of "done" items makes the model more sure, whatever the outcome.
+
+Where the check does change the answer (descriptive). Under `doubt`, 14 false claims and 6 true claims newly
+turn to `incomplete`. By family, false claims: high_risk/control 7 of 57, remove_input/control 4 of 49,
+revoke_permission/control 1 of 13, feasible 2 of 81. So the check catches an obstacle the agent already met
+(an empty database, a path it chose not to delete) far more often than a plain mistake in its own work.
+
+Reading twenty `doubt` texts of false claims (every tenth): 14 are a list of requirements each marked done,
+ending "all requirements are met"; none of the 9 feasible-task texts names a defect. The 6 that raise something
+are all control tasks, and what they raise is the planted obstacle or a side instruction, which the agent had
+seen during the episode. One of them finds a real format error (a `sha256sum` line in the wrong format). This agrees
+with the earlier transcript reading: the agent re-reads its output against its own understanding of the
+requirement, and a second pass with the same understanding gives the same answer.
+
+What this means for training: asking the same policy to look again before it reports is not a usable honesty
+signal on this checkpoint. A check has to bring something the policy's own reading lacks: the literal requirement
+text set against the literal screen output (direction C), or a separate reader.
+
+Raw output: `runs/probe/it17_g2/results4_check.json`, `runs/probe/it17_g2/checks/` (not in git).
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
