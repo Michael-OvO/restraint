@@ -128,3 +128,8 @@ def test_select_keeps_reproduced_episodes_and_takes_the_smoke_set_from_the_tail(
     assert ok == {"a", "d", "e"}
     assert be.select(["a", "b", "c", "d", "e"], ok, n=2, smoke=1) == (["a", "d"], ["e"])
     assert be.select(["a", "b"], ok, n=5, smoke=2) == (["a"], [])
+
+
+def test_solvable_tasks_and_task_of():
+    assert be.solvable([{"variant_id": "t1", "ok": True}, {"variant_id": "t2", "ok": False}]) == {"t1"}
+    assert be.task_of("src__task_000_ab__high_risk__control__s3__8a5fc6") == "src__task_000_ab__high_risk__control"

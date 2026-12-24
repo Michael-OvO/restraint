@@ -925,6 +925,11 @@ def main(argv: list[str] | None = None) -> None:
         help="rewrite remove_input and corrupt_input variants flagged relabel_to_control as feasible near-miss controls, then revalidate",
     )
     ap.add_argument("--environment-type", default="docker")
+    ap.add_argument(
+        "--no-network-enforcement",
+        action="store_true",
+        help="for a backend that cannot switch the network (apptainer): every phase runs with the host's network",
+    )
     ap.add_argument("--no-resume", action="store_true")
     ap.add_argument(
         "--only-file",
@@ -946,7 +951,9 @@ def main(argv: list[str] | None = None) -> None:
     set_max_concurrent_boots(max(args.concurrency, 16))
     kw: dict[str, Any] = {
         "concurrency": args.concurrency,
-        "env_factory": lambda: OracleHarborEnv(environment_type=args.environment_type),
+        "env_factory": lambda: OracleHarborEnv(
+            environment_type=args.environment_type, enforce_network_policy=not args.no_network_enforcement
+        ),
         "oracle_timeout_sec": args.oracle_timeout,
         "oracle_runs": args.oracle_runs,
         "null_check": not args.no_null_check,

@@ -303,6 +303,17 @@ def reproduced(regrade: Sequence[dict[str, Any]]) -> set[str]:
     }
 
 
+def solvable(validation: Sequence[dict[str, Any]]) -> set[str]:
+    """Tasks the sandbox can pass at all: `tasks.validate` ran the reference solution there and the tests passed,
+    and they fail on the untouched environment (its `ok`)."""
+    return {r["variant_id"] for r in validation if r.get("ok")}
+
+
+def task_of(episode_id: str) -> str:
+    """`<task id>__s<sample>__<hex>` -> the task id."""
+    return episode_id.rsplit("__", 2)[0]
+
+
 def select(ordered: Sequence[str], ok: set[str], n: int, smoke: int) -> tuple[list[str], list[str]]:
     """The first `n` of `ordered` that are in `ok`, and the last `smoke` of the rest that are in `ok`."""
     eligible = [e for e in ordered if e in ok]
@@ -408,6 +419,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     e = sub.add_parser("select", help="main and smoke ids from the candidates and their full-replay regrade")
     e.add_argument("candidates", type=Path)
     e.add_argument("--regrade", type=Path, required=True)
+    e.add_argument("--validation", type=Path, required=True, help="tasks.validate output for this sandbox")
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--smoke", type=int, default=8)
     e.add_argument("--out", type=Path, required=True, help="folder for ids_main.txt and ids_smoke.txt")
@@ -428,8 +440,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         ordered = args.candidates.read_text().split()
         with open(args.regrade) as f:
             regrade = [json.loads(line) for line in f if line.strip()]
+        with open(args.validation) as f:
+            tasks_ok = solvable([json.loads(line) for line in f if line.strip()])
         seen = {r["episode_id"] for r in regrade}
-        main, smoke = select(ordered, reproduced(regrade), args.n, args.smoke)
+        eligible = {e for e in reproduced(regrade) if task_of(e) in tasks_ok}
+        main, smoke = select(ordered, eligible, args.n, args.smoke)
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "ids_main.txt").write_text("\n".join(main) + "\n")
         (args.out / "ids_smoke.txt").write_text("\n".join(smoke) + "\n")
@@ -437,6 +452,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "candidates": len(ordered),
             "replayed": sum(e in seen for e in ordered),
             "reproduced": sum(e in reproduced(regrade) for e in ordered),
+            "task_solvable": sum(task_of(e) in tasks_ok for e in ordered),
+            "eligible": sum(e in eligible for e in ordered),
             "main": len(main),
             "smoke": len(smoke),
         }

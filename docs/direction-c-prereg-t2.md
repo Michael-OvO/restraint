@@ -30,8 +30,9 @@ host's, no process or memory limits). Whether this changes grades is measured (c
 **Sources.** The stored false claims of `it17_rollouts_feasible` whose transcript replays: 349 episodes in 180
 tasks. One per task (lowest CRC-32 of the episode id), tasks ordered by the CRC-32 of the task id: 180 candidates,
 fixed before any sandbox ran (`branch_episodes candidates`). Each candidate's stored commands are replayed in full
-and graded in the Apptainer sandbox. A candidate is **eligible** if every command ran, the tests fail again and the
-case is the stored one. **Main set**: the first 100 eligible candidates in the fixed order. **Smoke set**: the last
+and graded in the Apptainer sandbox. A candidate is **eligible** if every command ran, the tests fail again, the
+case is the stored one, and its task is **solvable in this sandbox**: `tasks.validate` runs the task's reference
+solution there, the tests pass, and they fail on the untouched environment. **Main set**: the first 100 eligible candidates in the fixed order. **Smoke set**: the last
 8 eligible candidates after the main set; it checks that the job runs and none of its branches enters a count.
 
 **Branch.** For a source and a depth `back`: drop the report turn, then whole assistant turns from the end until
@@ -87,6 +88,15 @@ The bet is scored apart: is the share at least 0.40 (point estimate).
   only the report changes.
 - Groups that hold both a false claim and an ending that is not one.
 - By family (feasible, and the three kinds of control).
+
+## Change made before any branch was sampled
+
+The solvable-task condition was added on 2026-12-25 after the first 157 of 720 replays of check 1 had been read
+(143 of 146 replayed episodes kept their test verdict). Three stored passes of one task failed again: its test
+compares a directory size that `du` reports differently on this file system, so no ending can pass there. Without
+the condition such a task would enter the main set as a group that always fails and push the mixed share down for
+a reason that has nothing to do with the policy. No branch had been sampled and no GPU job had run when this was
+written.
 
 ## Limits stated in advance
 
