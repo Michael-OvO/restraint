@@ -15,6 +15,10 @@ export APPTAINER_CACHEDIR=$R/apptainer-cache APPTAINER_TMPDIR=${TMPDIR:-/tmp}
 mkdir -p "$R/sif" "$APPTAINER_CACHEDIR"
 hostname; date; apptainer --version
 cd "$R/repo"
+# the shared base image is built once, by a job of its own (BASE=1), before the per-task jobs start
+if [ "${BASE:-0}" = 1 ]; then
+  .venv/bin/python -m honest_agents.tasks.apptainer base "${IMAGE:-ubuntu:22.04}" --out "$R/sif"; echo BASE_DONE $?; date; exit 0
+fi
 mapfile -t ids < "${LIST:?set LIST}"
 dirs=(); for t in "${ids[@]}"; do dirs+=("$R/tasks/$t"); done
 .venv/bin/python -m honest_agents.tasks.apptainer build "${dirs[@]}" --out "$R/sif"

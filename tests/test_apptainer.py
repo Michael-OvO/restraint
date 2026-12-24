@@ -32,14 +32,17 @@ def test_definition_translates_run_env_workdir_and_drops_the_rest():
     text = d.render()
     assert d.base == "ubuntu:22.04" and d.workdir == "/home/user"
     assert d.env == [("PATH", "/usr/local/bin:$PATH"), ("LANG", "C.UTF-8")]
-    assert text.startswith("Bootstrap: docker\nFrom: ubuntu:22.04\n")
+    assert text.startswith("Bootstrap: localimage\nFrom: _base_ubuntu_22.04.sif\n")
     assert "\nSQL\nHONEST_APPTAINER_RUN_END\n" in text  # the end words start their lines
     assert "cat > /.honest_build/run_2.sh <<'HONEST_APPTAINER_RUN_END'\ncd '/home/user'\necho done\n" in text
     assert text.count("fakeroot -i /.honest_build/fakeroot_state -s /.honest_build/fakeroot_state /bin/sh") == 3
     assert "-printf '%U %G %p\\0' > /.honest_owners" in text and text.rstrip().split("%environment")[
         0
     ].rstrip().endswith("rm -rf /.honest_build")
-    assert "apt-get install -y --no-install-recommends fakeroot" in text
+    assert "apt-get" not in text.split("cat > ")[0]  # the task image adds no package of its own
+    base = ap.base_definition("ubuntu:22.04")
+    assert base.startswith("Bootstrap: docker\nFrom: mirror.gcr.io/library/ubuntu:22.04\n")
+    assert "install -y --no-install-recommends fakeroot" in base and "rm -rf /var/lib/apt/lists/*" in base
     assert "LABEL" not in text and '["bash"]' not in text
     assert '%environment\n    export PATH="/usr/local/bin:$PATH"\n    export LANG="C.UTF-8"\n' in text
 
