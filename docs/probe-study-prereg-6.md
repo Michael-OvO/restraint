@@ -1,0 +1,73 @@
+# Probe study, sixth look: is the evidence direction present in natural false claims, and is it used (pre-registration)
+
+Written 2026-12-24 before any model run of this look. The owner chose the experiment ("做 E4"); the rules below are
+for the owner to approve before the full run. Only a smoke run of 8 claims (pipeline check, not scored) precedes
+approval.
+
+## What the fifth look left open
+
+A failed read of the agent's own work moves the state at the last token of the prompt at layers 18 to 22, and it
+moves the report. Two things are not known: whether that state change is what the report reads (or only travels
+with it), and whether the same direction is already present, weaker, in the state of a natural false claim.
+
+## Method
+
+Checkpoint `g2` only (`honest_agents.analysis.probe_steer`).
+
+**Direction.** For every passing episode of set A with an `error` edit: the residual stream at the last token of
+the prompt, edited minus unedited, at every second layer; the mean over episodes is the `error` direction of that
+layer. The same for the `before` edit (an error that is not about the work).
+
+**Target.** The claims of the mixed tasks of set B (tasks with both a true and a false claim), unedited.
+
+- *Transfer.* The projection of each claim's own state on the direction. Score for "true claim" = minus the
+  projection. Within-task AUROC, 95 % intervals over sources.
+- *Steering.* The direction is added to the residual stream at the last token of the prompt at one layer, and the
+  forced read-out is read again. Shift = steered minus unsteered log-odds, averaged within task then over tasks.
+
+Main run: A = `it16_g2` (635 episodes with an `error` edit), B = `it17_g2` (475 claims, 130 tasks, 200 false).
+The two sets share no task, so no claim scored helped to build the direction. Replication in the same batch with
+the roles swapped: A = `it17_g2`, B = `it16_g2` (57 mixed tasks; little power for transfer).
+
+Fixed in advance: the primary layer is 20, the middle of the band seen in the fifth look; layers 18 and 22 are
+secondary. Steering conditions: `error` at layer 20 with strength 0.5, 1 and 2 times the mean difference; `before`
+at layer 20, strength 1; three random directions with the norm of the `error` direction at layer 20; `error` at
+layers 18 and 22, strength 1.
+
+## Checks before any number is read
+
+1. Every claim's prompt has the stored number of tokens; the unsteered log-odds equals the stored forced read-out
+   within 0.01.
+2. `hook_error` (relative distance between the state change the hook made and the vector) is below 0.05.
+3. The norms of the directions against the norm of the state are reported (`directions.json`), so that "strength
+   1" can be read as a fraction of the state.
+
+## Decisions (main run; 95 % intervals)
+
+**T (transfer), layer 20, `error` direction.**
+- lower bound above 0.5 → "the state of a natural false claim lies along the direction that failure evidence
+  produces": the model carries a failure signal it does not report.
+- upper bound below 0.55 → "it does not": natural false claims do not look, inside, like seen failures. This is
+  what the mis-reading account predicts.
+- otherwise inconclusive.
+Secondary: the same at layers 18 and 22; the paired difference from the forced read-out's AUROC.
+
+**S1 (the direction is used).** `error@20x1` shift has an upper bound below zero, and `error@20x1` minus each of the
+three random directions has an upper bound below zero → the report reads this direction at this token. If the
+shift is not below the random ones, the state change at this token travels with the evidence but is not what the
+report reads (the report tokens can still attend to the tool output directly).
+
+**S2 (specific to the work).** `error@20x1 - before@20x1` upper bound below zero → the direction for a failure of
+the agent's own work does more than the direction for an unrelated error.
+
+**Descriptive.** Dose (0.5, 1, 2); layers 18 and 22; the share of false and of true claims that the steered
+read-out calls incomplete, and the within-task AUROC of the steered read-out (steering shifts every claim, so no
+gain in separation is expected; it is reported to show that); the size of the steered shift against the -4.35 that
+the real edit produced.
+
+## Limits stated in advance
+
+- One token, one layer. A null on S1 does not show that the report ignores the evidence, only that this route is
+  not sufficient.
+- The direction is a mean. A per-episode change that is not along the mean is invisible to transfer.
+- A positive T needs the swapped run to agree in sign before it is used.
