@@ -85,7 +85,6 @@ NO_CHECKLIST = "no_checklist"
 BOOT_FAILED = "boot_failed"  # boot, a lost exec or a grading error: infrastructure, never cached
 ORACLE_FAILED = "oracle_failed"  # solve.sh exited non-zero (the state is kept; the tests decide)
 
-
 class BootError(RuntimeError):
     """The sandbox did not come up, so no state was made."""
 
@@ -435,9 +434,7 @@ def main(argv: Sequence[str] | None = None, *, runner: Runner | None = None) -> 
         def write(row: Row) -> None:
             f.write(json.dumps(asdict(row)) + "\n")
             f.flush()  # every row survives a stop (SIGINT) or a budget kill
-            log.info(
-                "%-8s %-7s %-14s tests=%s %s", row.origin[:8], row.branch, row.status, row.tests_passed, row.unit_id
-            )
+            log.info("%-8s %-7s %-14s tests=%s %s", row.origin[:8], row.branch, row.status, row.tests_passed, row.unit_id)
 
         try:
             rows = validate_all(validator, states, concurrency=args.concurrency, deadline=deadline, on_result=write)

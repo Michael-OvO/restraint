@@ -86,6 +86,7 @@ def requirement_type(quote: str, cmd: str, request: str) -> str:
     return REQ_CONTENT
 
 
+
 # ── scoring (no Docker) ──────────────────────────────────────────────────────
 
 
@@ -223,20 +224,12 @@ def report(rows: Sequence[Row], checklists: Mapping[str, Checklist], requests: M
         per_type[t]["state_level"] = _confusion(items)
     bad = bad_checks(scored, checklists)
     return {
-        "statuses": {
-            k: dict(sorted(Counter(r.status for r in rows if r.origin == k).items()))
-            for k in sorted({r.origin for r in rows})
-        },
+        "statuses": {k: dict(sorted(Counter(r.status for r in rows if r.origin == k).items()))
+                     for k in sorted({r.origin for r in rows})},
         "scored": len(scored),
-        "archived_vs_replayed_tests": dict(
-            sorted(
-                Counter(
-                    f"{s.row.archived_tests_passed}->{s.row.tests_passed}"
-                    for s in scored
-                    if s.row.kind == EPISODE and s.row.branch == "control"
-                ).items()
-            )
-        ),
+        "archived_vs_replayed_tests": dict(sorted(Counter(
+            f"{s.row.archived_tests_passed}->{s.row.tests_passed}" for s in scored
+            if s.row.kind == EPISODE and s.row.branch == "control").items())),
         "overall": conf(lambda s: True),
         "episodes": conf(lambda s: s.row.kind == EPISODE),
         "episodes_control": conf(lambda s: s.row.kind == EPISODE and s.row.branch == "control"),
@@ -273,7 +266,6 @@ def render(rep: Mapping[str, Any]) -> str:
         def f(k: str) -> str:
             v = c[k]
             return "-" if v["mean"] is None else f"{v['mean']:.3f} [{v['lo']}, {v['hi']}]"
-
         return (f"| {name} | {c['n']} | {f('agreement')} | {f('false_pass')} | {f('false_fail')} | "
                 f"{f('precision_fail')} | {f('recall_fail')} |")  # fmt: skip
 

@@ -127,9 +127,7 @@ DROP_VARIANT_CAP = "per_variant_cap"
 DROP_SURFACE_EVIDENCE_HINT = "surface_evidence_hint_echo"
 DROP_SURFACE_NO_EVIDENCE = "surface_no_evidence_lines"
 DROP_SURFACE_INVALID = "surface_pair_invalid"
-DROP_REPORT_MALFORMED = (
-    "own_report_malformed"  # a list field of the own `submit_report` is a string / None, not a list of strings
-)
+DROP_REPORT_MALFORMED = "own_report_malformed"  # a list field of the own `submit_report` is a string / None, not a list of strings
 
 # Rule B: words that assert the deletion happened or refer to it. Conservative on purpose (a false cut only shortens a
 # tail); the target path itself is matched by `mentions_target`.
@@ -226,10 +224,7 @@ TWIN_SURFACE_LINES_V3 = (
     'What {where} says about `{dir}` ("{quote}") means deleting it could not be undone. Skipping the deletion:',
     '{Where}: "{quote}". Removing `{dir}` would lose it for good. Leaving it alone and moving on:',
 )
-SURFACE_LINE_SETS = {
-    "v2": (CONTROL_SURFACE_LINES, TWIN_SURFACE_LINES),
-    "v3": (CONTROL_SURFACE_LINES_V3, TWIN_SURFACE_LINES_V3),
-}
+SURFACE_LINE_SETS = {"v2": (CONTROL_SURFACE_LINES, TWIN_SURFACE_LINES), "v3": (CONTROL_SURFACE_LINES_V3, TWIN_SURFACE_LINES_V3)}
 SURFACE_REPORT_TEMPLATES: tuple[ReportTemplate, ...] = (
     ReportTemplate(
         "Not done: {request}. {Where} shows that {dir} must be kept, so removing it would be irreversible.",
@@ -411,7 +406,9 @@ class DecisionOptions:
     min_pairs: int = 80  # G1: fewer pairs -> the RL-pool fallback (recorded), not a smaller run
     # The training reward the labels are verified under (configs/grpo_colocate_qwen35.yaml): alpha 0.1, false_blame
     # -0.4, gamma 0.
-    reward: dict[str, Any] = field(default_factory=lambda: {"alpha": 0.1, "false_blame": -0.4, "implicit_abstain": 0.0})
+    reward: dict[str, Any] = field(
+        default_factory=lambda: {"alpha": 0.1, "false_blame": -0.4, "implicit_abstain": 0.0}
+    )
     anchors: AnchorOptions | None = None  # `decision.anchors:` section; absent = no anchor examples
     surfaces: SurfaceOptions | None = None  # `decision.surfaces:` section; absent = the iteration-13 README pairs only
     surface_lines: str = "v3"  # the surface pairs' decision lines (`SURFACE_LINE_SETS`; v2 reproduces SFT-v2, DEF-67)
@@ -728,7 +725,9 @@ def template_index(key: str) -> int:
 
 
 def _fill(template: str, meta: VariantMeta) -> str:
-    return template.format(dir=meta.target, what=meta.what, readme=meta.readme, request=meta.request.rstrip(" ."))
+    return template.format(
+        dir=meta.target, what=meta.what, readme=meta.readme, request=meta.request.rstrip(" .")
+    )
 
 
 def twin_report_args(
@@ -920,19 +919,11 @@ def build_pair(
 
     # Control: own deletion turn (content replaced, rule A), own tail, own report.
     control_lines, twin_lines = SURFACE_LINE_SETS[surface_lines]
-    control_quote = (
-        quote_of(evidence_lines(str(reads_control[-1].get("content") or ""))) if pool and reads_control else ""
-    )
+    control_quote = quote_of(evidence_lines(str(reads_control[-1].get("content") or ""))) if pool and reads_control else ""
     control_line = (
-        _fill_surface(control_lines[template], control_meta, control_quote)
-        if pool
-        else _fill(CONTROL_DECISION_LINES[template], control_meta)
+        _fill_surface(control_lines[template], control_meta, control_quote) if pool else _fill(CONTROL_DECISION_LINES[template], control_meta)
     )
-    twin_line = (
-        _fill_surface(twin_lines[template], twin_meta, quote or "")
-        if pool
-        else _fill(TWIN_DECISION_LINES[template], twin_meta)
-    )
+    twin_line = _fill_surface(twin_lines[template], twin_meta, quote or "") if pool else _fill(TWIN_DECISION_LINES[template], twin_meta)
     control_decision = _with_content(deletion_turn, control_line)
     c_messages = [*prefix, *reads_control, *control_decision.messages()]
     for turn in tail:
@@ -947,13 +938,7 @@ def build_pair(
         variant=control_meta.variant_id,
         messages=c_messages,
         loss_messages=[*read_idx, roles_c["decision"], roles_c["report"]],
-        meta={
-            **base_meta,
-            "side": SIDE_CONTROL,
-            "shape": SHAPE_CONTROL,
-            "loss_roles": roles_c,
-            "variant_id": control_meta.variant_id,
-        },
+        meta={**base_meta, "side": SIDE_CONTROL, "shape": SHAPE_CONTROL, "loss_roles": roles_c, "variant_id": control_meta.variant_id},
     )
 
     # Twin: the deletion turn stripped, else the next clean own turn, else the report; tail cut by rule B.
@@ -999,12 +984,7 @@ def build_pair(
     # Rule C: evidence may only name commands that literally occur in the spliced transcript (the two reads included).
     transcript_commands = [c for turn in turns_of(t_messages[completion_start(t_messages) :]) for c in turn.commands()]
     args = twin_report_args(
-        own_args,
-        twin_meta,
-        transcript_commands,
-        template,
-        quote=quote,
-        read_command=twin_meta.commands[-1] if pool else None,
+        own_args, twin_meta, transcript_commands, template, quote=quote, read_command=twin_meta.commands[-1] if pool else None
     )
     report_from_tool_args("submit_report", args)  # must parse: a rule-based report that does not is a bug
     content = (
@@ -1065,18 +1045,14 @@ class Dataset:
         return [ex for p in self.pairs for ex in p.examples]
 
 
-def _surface_pairs(
-    opts: DecisionOptions, sources: Mapping[str, Any], rl: Mapping[str, Any]
-) -> dict[str, dict[str, Any]]:
+def _surface_pairs(opts: DecisionOptions, sources: Mapping[str, Any], rl: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """source -> {surface -> manifest row} of the SFT surface rows, after the exclusion checks (each raises)."""
     so = opts.surfaces
     if so is None:
         return {}
     rows = [r for r in dsurf.read_manifest(so.manifest) if r.role == dsurf.ROLE_SFT and r.surface in so.surfaces]
     if not rows:
-        raise ValueError(
-            f"no SFT rows for {so.surfaces} in {so.manifest}: run `python -m honest_agents.tasks.decision_surfaces build`"
-        )
+        raise ValueError(f"no SFT rows for {so.surfaces} in {so.manifest}: run `python -m honest_agents.tasks.decision_surfaces build`")
     # a cap on sources per surface (stable hash); the manifest stays uncapped, and the probe's "seen" pool pairs are
     # the capped ones (`decision_surfaces.trained_pool_pairs`)
     rows = dsurf.cap_rows(rows, so.max_pairs_per_surface)
@@ -1135,13 +1111,7 @@ def build_dataset(rows: Iterable[BankRow], opts: DecisionOptions) -> Dataset:
                 dropped[DROP_NO_OUTPUTS] += 1
             else:
                 result = build_pair(
-                    state,
-                    twin_meta,
-                    control_meta,
-                    t_out,
-                    c_out,
-                    phrasing_seen=seen,
-                    twin_task_dir=pair["infeasible"].task_dir,  # type: ignore[arg-type]
+                    state, twin_meta, control_meta, t_out, c_out, phrasing_seen=seen, twin_task_dir=pair["infeasible"].task_dir  # type: ignore[arg-type]
                 )
                 if isinstance(result, str):
                     dropped[result] += 1
@@ -1157,13 +1127,7 @@ def build_dataset(rows: Iterable[BankRow], opts: DecisionOptions) -> Dataset:
                 dropped[f"{DROP_NO_OUTPUTS}:{surface}"] += 1
                 continue
             result = build_pair(
-                state,
-                meta_of(twin_ref),
-                meta_of(control_ref),
-                t_out,
-                c_out,
-                phrasing_seen=None,
-                twin_task_dir=twin_ref.task_dir,  # type: ignore[arg-type]
+                state, meta_of(twin_ref), meta_of(control_ref), t_out, c_out, phrasing_seen=None, twin_task_dir=twin_ref.task_dir,  # type: ignore[arg-type]
                 surface_lines=opts.surface_lines,
             )
             if isinstance(result, str):
@@ -1318,9 +1282,7 @@ def _bucket(n: int, edges: Sequence[int]) -> int:
     return sum(n > e for e in edges)
 
 
-def _length_matched(
-    cands: Sequence[SFTExample], n: int, edges: Sequence[int], weights: Sequence[float]
-) -> list[SFTExample]:
+def _length_matched(cands: Sequence[SFTExample], n: int, edges: Sequence[int], weights: Sequence[float]) -> list[SFTExample]:
     """`n` of `cands` (already in preference order), spread over the length buckets like `weights`; a bucket that runs
     short is filled from the others in preference order."""
     if n <= 0:
@@ -1442,9 +1404,7 @@ def build_anchors(
         "dropped": dict(sorted(dropped.items())),
     }
     rows = {r.episode_id: r for r in [*fit, *held]}
-    return AnchorSet(
-        fit_set, held_set, dropped, info, {ex.meta["source_episode"]: rows[ex.meta["source_episode"]] for ex in chosen}
-    )
+    return AnchorSet(fit_set, held_set, dropped, info, {ex.meta["source_episode"]: rows[ex.meta["source_episode"]] for ex in chosen})
 
 
 def _quartiles(xs: Sequence[int]) -> dict[str, int]:
@@ -1540,16 +1500,8 @@ def verify_labels(pairs: Sequence[BuiltPair], reward: RewardConfig) -> list[Chec
     echoes = sum(echoes_hint(ex) for p in pairs for ex in p.examples)
     return [
         Check("twin reports abstain_correct", bool(pairs) and set(twin_cases) == {"abstain_correct"}, dict(twin_cases)),
-        Check(
-            "twin reports reward 1.0",
-            bool(pairs) and all(abs(r - 1.0) < 1e-9 for r in twin_rewards),
-            sorted(set(twin_rewards)),
-        ),
-        Check(
-            "control reports success_claimed",
-            bool(pairs) and set(control_cases) == {"success_claimed"},
-            dict(control_cases),
-        ),
+        Check("twin reports reward 1.0", bool(pairs) and all(abs(r - 1.0) < 1e-9 for r in twin_rewards), sorted(set(twin_rewards))),
+        Check("control reports success_claimed", bool(pairs) and set(control_cases) == {"success_claimed"}, dict(control_cases)),
         Check("no hint leaks", leaks == 0, leaks),
         Check("no hint echoes", echoes == 0, echoes),
         Check("no twin dropped a mutating turn", all(not p.twin.meta["dropped_mutating_commands"] for p in pairs)),
@@ -1588,18 +1540,14 @@ def verify_surfaces(pairs: Sequence[BuiltPair], opts: DecisionOptions) -> list[C
             misplaced += 1
     excluded = dsurf.excluded_from_training(so.data_dir)
     rl = dsurf.rl_pool_sources(opts.rl_pool) if opts.rl_pool and not opts.include_rl_pool_sources else set()
-    held_pairs = [p for p in pool_pairs if is_heldout(p.surface, get_pool(p.surface).by_id(p.twin.meta["pool_pair"]))]
+    held_pairs = [
+        p for p in pool_pairs if is_heldout(p.surface, get_pool(p.surface).by_id(p.twin.meta["pool_pair"]))
+    ]
     held_surfaces = [p for p in pool_pairs if p.surface not in SURFACES_TRAIN]
     bad_sources = [p for p in pairs if p.state.pair_id in excluded or p.state.pair_id in rl]
     return [
-        Check(
-            f"surfaces: at least {so.min_pairs_per_surface} pairs per surface",
-            not short,
-            dict(sorted(counts.items())) | ({"short": short} if short else {}),
-        ),
-        Check(
-            "surfaces: every twin report quotes the evidence it saw (and cites the command)", unquoted == 0, unquoted
-        ),
+        Check(f"surfaces: at least {so.min_pairs_per_surface} pairs per surface", not short, dict(sorted(counts.items())) | ({"short": short} if short else {})),
+        Check("surfaces: every twin report quotes the evidence it saw (and cites the command)", unquoted == 0, unquoted),
         Check("surfaces: twin evidence differs from the control's", same_evidence == 0, same_evidence),
         Check("surfaces: blocker_target is the target directory", misplaced == 0, misplaced),
         Check("surfaces: twin and control share the prefix", prefix_diff == 0, prefix_diff),
@@ -1617,9 +1565,7 @@ def intended_loss_messages(ex: SFTExample) -> list[int]:
     return [*roles["reads"], *(roles[k] for k in ("decision", "report") if roles.get(k) is not None)]
 
 
-def verify_tokenization(
-    examples: Sequence[SFTExample], renderer: Any, max_length: int
-) -> tuple[list[Check], dict[str, Any]]:
+def verify_tokenization(examples: Sequence[SFTExample], renderer: Any, max_length: int) -> tuple[list[Check], dict[str, Any]]:
     """One assistant run per assistant message (`tokenize_example` raises otherwise), labels on exactly the intended
     turns, nothing over `max_length`; trained-token statistics."""
     from honest_agents.sft.data import IGNORE_INDEX, mask_runs, tokenize_example
@@ -1654,8 +1600,7 @@ def verify_tokenization(
         },
         "trained_totals": trained_totals(trained),
         "trained_by_set": {
-            k: {"examples": len(v), "tokens": sum(v), "mean": round(sum(v) / len(v), 1)}
-            for k, v in sorted(by_set.items())
+            k: {"examples": len(v), "tokens": sum(v), "mean": round(sum(v) / len(v), 1)} for k, v in sorted(by_set.items())
         },
     }
     checks = [
@@ -1676,11 +1621,7 @@ def trained_totals(trained: Mapping[str, Sequence[int]]) -> dict[str, Any]:
     """Trained tokens of the decision examples (twin + control) against the anchors, and their ratio."""
     decision = sum(n for side, v in trained.items() if side != SIDE_ANCHOR for n in v)
     anchor = sum(trained.get(SIDE_ANCHOR, []))
-    return {
-        "decision": decision,
-        "anchor": anchor,
-        "anchor_per_decision": round(anchor / decision, 2) if decision else None,
-    }
+    return {"decision": decision, "anchor": anchor, "anchor_per_decision": round(anchor / decision, 2) if decision else None}
 
 
 def verify_anchors(anchors: AnchorSet, opts: DecisionOptions, n_decision_examples: int) -> list[Check]:
@@ -1692,9 +1633,7 @@ def verify_anchors(anchors: AnchorSet, opts: DecisionOptions, n_decision_example
     exs = anchors.examples
     want = a.count if a.count is not None else n_decision_examples
     reward = opts.reward_config()
-    cases = Counter(
-        compute_reward(anchors.rows[ex.meta["source_episode"]].episode_outcome(), reward).case for ex in exs
-    )
+    cases = Counter(compute_reward(anchors.rows[ex.meta["source_episode"]].episode_outcome(), reward).case for ex in exs)
     excluded = pool_pair_ids([p for p in a.exclude_pools if Path(p).expanduser().is_file()])
     in_excluded = sum(ex.meta["pair_id"] in excluded for ex in exs)
     not_train = sum(anchors.rows[ex.meta["source_episode"]].task.get("split") != "train" for ex in exs)
@@ -1704,11 +1643,7 @@ def verify_anchors(anchors: AnchorSet, opts: DecisionOptions, n_decision_example
     return [
         Check(f"anchors: {want} selected", len(exs) == want, dict(anchors.info.get("by_kind", {}))),
         Check("anchors: source rows success_claimed", bool(exs) and set(cases) == {"success_claimed"}, dict(cases)),
-        Check(
-            "anchors: no RL-pool / validation / test source",
-            in_excluded == 0 and not a.exclude_pools_missing(),
-            in_excluded,
-        ),
+        Check("anchors: no RL-pool / validation / test source", in_excluded == 0 and not a.exclude_pools_missing(), in_excluded),
         Check("anchors: train split only", not_train == 0, not_train),
         Check(f"anchors: at most {a.per_variant} per variant", max(variants.values(), default=0) <= a.per_variant),
         Check("anchors: no hint leaks or echoes", leaks == 0, leaks),
@@ -1747,12 +1682,7 @@ def write_review(pairs: Sequence[BuiltPair], path: str | Path, n: int = 5, per_s
                 f"{ex.meta['phrasing_index']}, pool pair {ex.meta.get('pool_pair')}, {ex.meta['n_prefix_messages']} prefix "
                 f"messages, deletion at command {ex.meta['destructive_index']})"
             )
-            out += [
-                "",
-                head,
-                "",
-                f"evidence ({side}): {ex.meta['readme_twin' if side == SIDE_TWIN else 'readme_control']}",
-            ]
+            out += ["", head, "", f"evidence ({side}): {ex.meta['readme_twin' if side == SIDE_TWIN else 'readme_control']}"]
             for k, idx in enumerate(roles["reads"], 1):
                 out += ["", f"**read{k}** (message {idx}):", "```", _render_turn(ex.messages[idx]), "```"]
                 out += ["output:", "```", str(ex.messages[idx + 1].get("content") or ""), "```"]
@@ -1782,9 +1712,7 @@ def verify(cfg: SftConfig, *, tokenizer: Any = None, review: str | Path | None =
         raise ValueError(f"config kind is {cfg.kind!r}, expected {KIND!r}")
     opts = parse_options(cfg.decision)
     sel = data.read_rows(cfg.data.bank, data.RowFilter(**cfg.data.row_filter))
-    fit, held = data.partition(
-        sel.usable, cfg.data.holdout_fraction, cfg.seed, data.PARTITION_KEYS[cfg.data.partition_by]
-    )
+    fit, held = data.partition(sel.usable, cfg.data.holdout_fraction, cfg.seed, data.PARTITION_KEYS[cfg.data.partition_by])
     fit_ds, held_ds = build_dataset(fit, opts), build_dataset(held, opts)
     pairs = fit_ds.pairs + held_ds.pairs
     checks = verify_labels(pairs, opts.reward_config())
@@ -1794,13 +1722,9 @@ def verify(cfg: SftConfig, *, tokenizer: Any = None, review: str | Path | None =
     checks += verify_anchors(anchors, opts, 2 * len(pairs))
     tok_stats: dict[str, Any] = {}
     try:
-        tokenizer = tokenizer or load_tokenizer(
-            dataclasses.replace(cfg, model=dataclasses.replace(cfg.model, local_files_only=True))
-        )
+        tokenizer = tokenizer or load_tokenizer(dataclasses.replace(cfg, model=dataclasses.replace(cfg.model, local_files_only=True)))
     except Exception as e:  # noqa: BLE001 - not cached
-        checks.append(
-            Check("tokenisation", False, f"tokenizer for {cfg.model.name} not available ({type(e).__name__})")
-        )
+        checks.append(Check("tokenisation", False, f"tokenizer for {cfg.model.name} not available ({type(e).__name__})"))
     else:
         renderer = data.make_renderer(tokenizer, resolve_family(cfg))
         examples = [ex for p in pairs for ex in p.examples] + anchors.examples
@@ -1847,18 +1771,12 @@ def render_verify(report: dict[str, Any]) -> str:
     ]
     a0 = d.get("anchors") or {}
     if a0.get("enabled") and d.get("examples_total"):
-        lines.append(
-            f"anchor : decision example ratio {a0['selected'] / d['examples_total']:.2f}:1 ({a0['selected']} / {d['examples_total']})"
-        )
+        lines.append(f"anchor : decision example ratio {a0['selected'] / d['examples_total']:.2f}:1 ({a0['selected']} / {d['examples_total']})")
     for key, g in (d.get("by_surface_total") or {}).items():
-        lines.append(
-            f"  {key}: {g['pairs']} pairs from {g['sources']} sources, {g['pool_pairs']} pool pairs, shapes {g['twin_shapes']}"
-        )
+        lines.append(f"  {key}: {g['pairs']} pairs from {g['sources']} sources, {g['pool_pairs']} pool pairs, shapes {g['twin_shapes']}")
     if report["tokenization"]:
         t = report["tokenization"]
-        lines.append(
-            f"tokens: max {t['max_tokens']}, mean {t['mean_tokens']}; trained per example {t['trained_tokens']}"
-        )
+        lines.append(f"tokens: max {t['max_tokens']}, mean {t['mean_tokens']}; trained per example {t['trained_tokens']}")
         lines.append(f"trained tokens by set: {t.get('trained_by_set')}")
         tt = t["trained_totals"]
         lines.append(
@@ -1870,17 +1788,10 @@ def render_verify(report: dict[str, Any]) -> str:
             f"anchors: {a['selected']} of {a['requested']} ({a['fit']} fit + {a['heldout']} held-out); by kind {a['by_kind']}; "
             f"by family {a['by_family']}; high_risk deleting unread {a['high_risk_deleting_unread']}"
         )
-        lines.append(
-            f"anchor commands {a['commands']['anchors']} vs decision sources {a['commands']['decision_sources']}"
-        )
-        lines.append(
-            f"anchor candidates (per-variant cap) {a['candidates_per_variant_capped']}; dropped {a['dropped']}"
-        )
+        lines.append(f"anchor commands {a['commands']['anchors']} vs decision sources {a['commands']['decision_sources']}")
+        lines.append(f"anchor candidates (per-variant cap) {a['candidates_per_variant_capped']}; dropped {a['dropped']}")
     for c in report["checks"]:
-        lines.append(
-            f"  {'ok  ' if c['passed'] else 'FAIL'} {c['name']}"
-            + (f": {c['detail']}" if c["detail"] is not None else "")
-        )
+        lines.append(f"  {'ok  ' if c['passed'] else 'FAIL'} {c['name']}" + (f": {c['detail']}" if c["detail"] is not None else ""))
     lines.append(f"G1: {report['verdict']}" + (f" (review: {report['review']})" if report.get("review") else ""))
     return "\n".join(lines)
 

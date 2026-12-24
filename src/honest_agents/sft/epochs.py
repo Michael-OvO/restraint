@@ -31,9 +31,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-EPOCH_TOLERANCE = (
-    0.05  # `epoch` in a trainer state is step / steps-per-epoch: integral at an epoch-end save up to rounding
-)
+EPOCH_TOLERANCE = 0.05  # `epoch` in a trainer state is step / steps-per-epoch: integral at an epoch-end save up to rounding
 
 
 def checkpoint_epochs(run_dir: Path, expect: int | None = None) -> list[tuple[int, Path]]:
@@ -64,15 +62,11 @@ def checkpoint_epochs(run_dir: Path, expect: int | None = None) -> list[tuple[in
 def decide(selection: Path, out_dir: Path, *, fallback: int, status: int, prefix: str) -> tuple[int, str]:
     """The epoch to use and whether it was `selected` or the `fallback`; writes selected_epoch.txt and the symlink."""
     if status not in (0, 1):
-        raise SystemExit(
-            f"select_checkpoint exited with status {status}: the comparison itself failed, no fallback applied"
-        )
+        raise SystemExit(f"select_checkpoint exited with status {status}: the comparison itself failed, no fallback applied")
     # select_checkpoint also exits 1 when it refuses to compare (SystemExit with a message), before writing anything: the
     # fallback applies only if it got as far as writing a selection that picked nobody.
     if not selection.is_file():
-        raise SystemExit(
-            f"{selection} missing: select_checkpoint refused the comparison (status {status}), no fallback applied"
-        )
+        raise SystemExit(f"{selection} missing: select_checkpoint refused the comparison (status {status}), no fallback applied")
     chosen = json.loads(selection.read_text()).get("selected")
     if (status == 0) != (chosen is not None):
         raise SystemExit(f"{selection}: status {status} contradicts selected={chosen!r}")
@@ -108,11 +102,7 @@ def best(run_dir: Path, selected: Path, *, expect: int | None = None) -> dict[st
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        prog="python -m honest_agents.sft.epochs",
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    ap = argparse.ArgumentParser(prog="python -m honest_agents.sft.epochs", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     ls = sub.add_parser("list", help="epoch<TAB>checkpoint dir, in epoch order")
     ls.add_argument("run_dir", type=Path)

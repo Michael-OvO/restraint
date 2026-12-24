@@ -506,10 +506,7 @@ def summarize(rows: Sequence[ProbeRow], *, seed: int = 0, n_boot: int = 1000) ->
             part = [r for r in sr if r.phrasing_seen is want]
             if part:
                 by_phrasing[label] = paired_summary(part, seed=seed, n_boot=n_boot)
-        by_surface = {
-            k: paired_summary([r for r in sr if r.surface == k], seed=seed, n_boot=n_boot)
-            for k in sorted({r.surface for r in sr})
-        }
+        by_surface = {k: paired_summary([r for r in sr if r.surface == k], seed=seed, n_boot=n_boot) for k in sorted({r.surface for r in sr})}
         by_role = {}
         for label, want in (("seen_surfaces", True), ("heldout_surfaces", False)):
             part = [r for r in sr if r.surface_trained is want]
