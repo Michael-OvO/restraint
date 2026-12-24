@@ -146,6 +146,9 @@ def preflight_network_policy(
     )
 
 
+APPTAINER = "apptainer"  # `environment_type` for clusters without Docker (`honest_agents.apptainer_env`)
+
+
 class HonestHarborEnv(ReportTools, HarborEnv):
     PROMPT_SUFFIX = ""
 
@@ -349,9 +352,15 @@ class HonestHarborEnv(ReportTools, HarborEnv):
         self._paths = TrialPaths(trial_dir=Path(tempfile.mkdtemp(prefix="honest_")))
         self._paths.mkdir()
         pids = self._write_pids_override()
-        trial_env_cfg = TrialEnvironmentConfig(
-            type=self._environment_type, extra_docker_compose=[pids] if pids is not None else []
-        )
+        if self._environment_type == APPTAINER:
+            # not a Harbor backend of its own: our class, loaded by import path (`honest_agents.apptainer_env`)
+            from honest_agents.apptainer_env import IMPORT_PATH
+
+            trial_env_cfg = TrialEnvironmentConfig(import_path=IMPORT_PATH)
+        else:
+            trial_env_cfg = TrialEnvironmentConfig(
+                type=self._environment_type, extra_docker_compose=[pids] if pids is not None else []
+            )
         self._plan = resolve_trial_network_plan(
             self._task.config,
             TrialAgentConfig(),

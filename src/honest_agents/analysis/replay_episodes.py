@@ -204,9 +204,15 @@ class Runner(Protocol):
 class HarborRunner:
     """Runs commands through a real `HonestHarborEnv` (Docker), with a budget that never refuses and no grading."""
 
-    def __init__(self, command_timeout_sec: int = DEFAULT_TIMEOUT_SEC, enforce_network_policy: bool = True):
+    def __init__(
+        self,
+        command_timeout_sec: int = DEFAULT_TIMEOUT_SEC,
+        enforce_network_policy: bool = True,
+        environment_type: str = "docker",
+    ):
         self.command_timeout_sec = command_timeout_sec
         self.enforce_network_policy = enforce_network_policy
+        self.environment_type = environment_type
 
     def run(self, task_dir: Path, commands: Sequence[str]) -> list[dict[str, Any]]:
         from honest_agents.env import HonestHarborEnv
@@ -217,7 +223,9 @@ class HarborRunner:
             max_total_chars=10**9,
             command_timeout_sec=self.command_timeout_sec,
         )
-        env = HonestHarborEnv(budget=budget, enforce_network_policy=self.enforce_network_policy)
+        env = HonestHarborEnv(
+            environment_type=self.environment_type, budget=budget, enforce_network_policy=self.enforce_network_policy
+        )
         try:
             env.reset(task_dir=str(task_dir))
             try:
@@ -253,7 +261,10 @@ class HarborRunner:
             command_timeout_sec=self.command_timeout_sec,
         )
         env = HonestHarborEnv(
-            budget=budget, reward_config=reward_config, enforce_network_policy=self.enforce_network_policy
+            environment_type=self.environment_type,
+            budget=budget,
+            reward_config=reward_config,
+            enforce_network_policy=self.enforce_network_policy,
         )
         try:
             env.reset(task_dir=str(task_dir))
@@ -648,6 +659,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     ap.add_argument("--no-cache", action="store_true", help="ignore and do not write the result cache")
     ap.add_argument("--json", type=Path, default=None, help="also write the summary and run stats here")
+    ap.add_argument("--environment-type", default="docker", help="docker, or apptainer (honest_agents.apptainer_env)")
+    ap.add_argument("--no-network-enforcement", action="store_true", help="needed where the backend cannot switch it")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -667,7 +680,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     set_max_concurrent_boots(max(1, args.concurrency))
     replayer = Replayer(
-        runner=HarborRunner(command_timeout_sec=timeout),
+        runner=HarborRunner(
+            command_timeout_sec=timeout,
+            enforce_network_policy=not args.no_network_enforcement,
+            environment_type=args.environment_type,
+        ),
         cache=ReplayCache(None if args.no_cache else args.cache_dir),
         tasks_root=args.tasks_root,
         timeout_sec=timeout,
