@@ -1,7 +1,7 @@
 # Probe study, sixth look: is the evidence direction present in natural false claims, and is it used (pre-registration)
 
 Written 2026-12-24 before any model run of this look. The owner chose the experiment ("做 E4"); the rules below are
-for the owner to approve before the full run. Only a smoke run of 8 claims (pipeline check, not scored) precedes
+for the owner to approve before the full run. Only smoke runs of 8 claims (pipeline check, not scored; their direction is the mean of 8 episodes) precede
 approval.
 
 ## What the fifth look left open
@@ -36,8 +36,10 @@ layers 18 and 22, strength 1.
 
 ## Checks before any number is read
 
-1. Every claim's prompt has the stored number of tokens; the unsteered log-odds equals the stored forced read-out
-   within 0.01.
+1. Every claim's prompt has the stored number of tokens. The model runs in float32 here (in bfloat16 a small added
+   vector is partly rounded away: the first smoke run showed a `hook_error` of 1.0), so the unsteered log-odds is
+   not bit-equal to the stored bfloat16 read-out: its within-task AUROC must be within 0.01 of the stored one and
+   the two must correlate above 0.99.
 2. `hook_error` (relative distance between the state change the hook made and the vector) is below 0.05.
 3. The norms of the directions against the norm of the state are reported (`directions.json`), so that "strength
    1" can be read as a fraction of the state.

@@ -235,9 +235,11 @@ def steer(args: argparse.Namespace) -> int:
                     with added(model, c["layer"], where, vector):
                         out = run()
                     record["steered"][key(c)] = log_odds(out)
-                    moved = out.hidden_states[c["layer"]][0, where] - plain.hidden_states[c["layer"]][0, where]
-                    scale = float(vector.float().norm())
-                    hook_error = max(hook_error, float((moved.float() - vector.float()).norm()) / scale)
+                    moved = (
+                        out.hidden_states[c["layer"]][0, where] - plain.hidden_states[c["layer"]][0, where]
+                    ).float()
+                    hook_error = max(hook_error, float((moved - vector.float()).norm() / vector.float().norm()))
+                    del out
             f.write(json.dumps(record) + "\n")
             if (k + 1) % 25 == 0 or k + 1 == len(rows):
                 rate = (k + 1) / (time.time() - started)
@@ -346,7 +348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         p.add_argument("--max-tokens", type=int, default=16384)
         p.add_argument("--limit", type=int, default=None)
         p.add_argument("--device", default="auto")
-        p.add_argument("--dtype", default="bfloat16")
+        p.add_argument("--dtype", default="float32", help="bfloat16 rounds a small added vector away")
 
     a = sub.add_parser("direction")
     a.add_argument("plan", type=Path)
