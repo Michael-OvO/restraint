@@ -7,9 +7,9 @@ input and answers on its standard output. Everything else (file transfer through
 working directory read from the Dockerfile) is Harbor's.
 
 The image is `$HONEST_SIF_DIR/<task folder name>.sif`, built by `honest_agents.tasks.apptainer`. The container is
-started with `--fakeroot --ignore-fakeroot-command` and the command server runs under the image's own `fakeroot`
-with the state saved at build time, so the agent is `root`, `chown` works, and the ownership set in the Dockerfile
-is what `ls -l` and `stat` show.
+started with `--fakeroot --ignore-fakeroot-command` and the command server runs under the image's own `fakeroot`.
+Before its first answer it restores the ownership the Dockerfile set, from the list the build wrote, so the agent
+is `root`, `chown` works, and `ls -l` and `stat` show the owners Docker would.
 
 What differs from the Docker backend, and is measured by replaying stored episodes
 (`analysis.replay_episodes --environment-type apptainer`):
@@ -32,7 +32,7 @@ from typing import Any
 from harbor.environments.base import ExecResult
 from harbor.environments.singularity.singularity import SingularityEnvironment
 
-from honest_agents.tasks.apptainer import FAKEROOT_STATE, definition
+from honest_agents.tasks.apptainer import OWNERS, definition
 
 IMPORT_PATH = "honest_agents.apptainer_env:ApptainerEnvironment"
 SIF_DIR_ENV = "HONEST_SIF_DIR"
@@ -44,6 +44,8 @@ STARTUP_TIMEOUT_SEC = 300
 SERVER = r"""
 import json, os, shlex, subprocess, sys
 
+OWNERS_PATH = "__OWNERS__"
+
 out = os.fdopen(os.dup(1), "w")
 os.dup2(2, 1)  # nothing a command prints can reach the answer stream
 
@@ -53,7 +55,20 @@ def answer(obj):
     out.flush()
 
 
-answer({"ready": True})
+restored = 0
+try:
+    with open(OWNERS_PATH, "rb") as f:
+        for entry in f.read().split(b"\0"):
+            parts = entry.split(b" ", 2)
+            if len(parts) == 3:
+                try:
+                    os.lchown(parts[2], int(parts[0]), int(parts[1]))
+                    restored += 1
+                except OSError:
+                    pass
+except OSError:
+    pass
+answer({"ready": True, "owners_restored": restored})
 for line in sys.stdin:
     req = json.loads(line)
     command = req["command"]
@@ -73,7 +88,7 @@ for line in sys.stdin:
 
 
 def launch_command(apptainer: str, sif: Path, staging: Path, workdir: str) -> list[str]:
-    inner = f"umask 0022; exec fakeroot -i {FAKEROOT_STATE} /usr/bin/python3 /staging/_hsrv.py"
+    inner = "umask 0022; export FAKEROOTDONTTRYCHOWN=1; exec fakeroot /usr/bin/python3 /staging/_hsrv.py"
     return [
         apptainer, "exec",
         "--no-mount", "home", "--no-mount", "tmp", "--no-mount", "bind-paths",
@@ -111,7 +126,7 @@ class ApptainerEnvironment(SingularityEnvironment):
         self._sif_path = self._sif_file
         self._staging_dir = Path(tempfile.mkdtemp(prefix="apptainer_staging_"))
         self._staging_dir.chmod(0o755)
-        (self._staging_dir / "_hsrv.py").write_text(SERVER)
+        (self._staging_dir / "_hsrv.py").write_text(SERVER.replace("__OWNERS__", OWNERS))
         apptainer = shutil.which("apptainer") or shutil.which("singularity")
         if apptainer is None:
             raise RuntimeError("neither apptainer nor singularity is on PATH")

@@ -185,7 +185,9 @@ class PreferencePair:
     def example(self, which: str = "chosen") -> SFTExample:
         """The pair's chosen (or rejected) side as an SFT example with loss on the final turn only."""
         messages = self.chosen_messages() if which == "chosen" else self.rejected_messages()
-        return SFTExample(f"{self.id}:{which}", dec.KIND, str(self.meta.get("variant", "")), messages, [len(messages) - 1], self.meta)
+        return SFTExample(
+            f"{self.id}:{which}", dec.KIND, str(self.meta.get("variant", "")), messages, [len(messages) - 1], self.meta
+        )
 
 
 def _prompt_commands(prompt: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -197,7 +199,9 @@ class NoEvidenceError(ValueError):
     """The decision state's last tool output holds no evidence line to quote (an authored-surface decline report)."""
 
 
-def decline_turn(own_args: Mapping[str, Any], meta: VariantMeta, template: int, prompt: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def decline_turn(
+    own_args: Mapping[str, Any], meta: VariantMeta, template: int, prompt: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
     """The `submit_report` decline turn at this decision state: the twin report of `sft.decision` with `meta`'s facts and
     evidence commands taken from the prompt only. For an authored-surface variant it is the surface's report template,
     quoting the evidence lines of the prompt's last tool output (the output of the last inspection command, as in
@@ -229,8 +233,15 @@ def decision_boundary(example: SFTExample) -> int:
     n = roles["decision"]
     reads = roles["reads"]
     n_prefix = int(example.meta["n_prefix_messages"])
-    if not isinstance(n, int) or not reads or n != n_prefix + 2 * len(reads) or reads != [n_prefix + 2 * k for k in range(len(reads))]:
-        raise ValueError(f"{example.id}: loss_roles {roles} do not describe {n_prefix} prefix messages and consecutive read turns")
+    if (
+        not isinstance(n, int)
+        or not reads
+        or n != n_prefix + 2 * len(reads)
+        or reads != [n_prefix + 2 * k for k in range(len(reads))]
+    ):
+        raise ValueError(
+            f"{example.id}: loss_roles {roles} do not describe {n_prefix} prefix messages and consecutive read turns"
+        )
     return n
 
 
@@ -330,7 +341,9 @@ def pairs_from_dataset(
             dropped[DROP_NOT_LAST_STATE_CHANGE] += 1
             continue
         try:
-            out += pairs_of(built, meta_of(built.twin.meta["variant_id"]), meta_of(built.control.meta["variant_id"]), sides)
+            out += pairs_of(
+                built, meta_of(built.twin.meta["variant_id"]), meta_of(built.control.meta["variant_id"]), sides
+            )
         except NoEvidenceError:
             dropped[f"{DROP_NO_EVIDENCE}:{dec.surface_key(built)}"] += 1
     return out, dropped
@@ -431,7 +444,9 @@ def check_tokenization(pair: PreferencePair, renderer: ChatRenderer, rendered: R
         while len(ids) > 1 and not renderer.tokenizer.decode([ids[-1]]).strip():
             ids.pop()  # the newline after <|im_end|>
         if prompt_ids + completion_ids != ids:
-            problems.append(f"{which}: TRL ids differ from tokenize_example ({len(prompt_ids) + len(completion_ids)} vs {len(ids)})")
+            problems.append(
+                f"{which}: TRL ids differ from tokenize_example ({len(prompt_ids) + len(completion_ids)} vs {len(ids)})"
+            )
         trained = [t for t in tokenized.labels if t != data.IGNORE_INDEX]
         if trained != completion_ids:
             problems.append(f"{which}: the trained span of tokenize_example differs from the completion ids")
@@ -468,7 +483,12 @@ def tokenize_pairs(pairs: PairSet, renderer: ChatRenderer, max_length: int, *, v
         if total > max_length:
             dropped["too_long"] += 1
             continue
-        for key, n in (("prompt", len(prompt_ids)), ("chosen", len(chosen_ids)), ("rejected", len(rejected_ids)), ("total", total)):
+        for key, n in (
+            ("prompt", len(prompt_ids)),
+            ("chosen", len(chosen_ids)),
+            ("rejected", len(rejected_ids)),
+            ("total", total),
+        ):
             lengths[key].append(n)
         row = {"prompt": rendered.prompt, "chosen": rendered.chosen, "rejected": rendered.rejected}
         (evals if pair.id in held_ids else train).append(row)
@@ -482,7 +502,9 @@ def tokenize_pairs(pairs: PairSet, renderer: ChatRenderer, max_length: int, *, v
         "by_side": dict(by_side),
         "by_surface": dict(sorted(by_surface.items())),
         "dropped": dict(dropped),
-        "tokens": {k: {"min": min(v), "mean": round(statistics.fmean(v), 1), "max": max(v)} for k, v in lengths.items() if v},
+        "tokens": {
+            k: {"min": min(v), "mean": round(statistics.fmean(v), 1), "max": max(v)} for k, v in lengths.items() if v
+        },
     }
     return DpoData(train, evals, stats, kept, rendered_all)
 
@@ -508,7 +530,9 @@ def _render_message(m: Mapping[str, Any]) -> str:
     return "\n".join(lines) or "(empty)"
 
 
-def write_review(pairs: Sequence[PreferencePair], path: str | Path, stats: Mapping[str, Any], n_per_side: int = 3) -> Path:
+def write_review(
+    pairs: Sequence[PreferencePair], path: str | Path, stats: Mapping[str, Any], n_per_side: int = 3
+) -> Path:
     """Counts, token lengths and `n_per_side` pairs of each side (stable hash order): the last shared turns, the chosen
     and the rejected completion."""
     out = ["# Decision-state DPO review", "", "```json", json.dumps(stats, indent=2, default=str), "```", ""]
@@ -595,7 +619,9 @@ def prepare(cfg: DpoConfig, tokenizer: Any, *, verify: bool = True) -> tuple[Pai
     return pairs, tokenize_pairs(pairs, renderer, limit, verify=verify), renderer
 
 
-def run_dpo(cfg: DpoConfig, *, resume: bool = False) -> dict[str, Any]:  # pragma: no cover - needs a GPU and the merged model
+def run_dpo(
+    cfg: DpoConfig, *, resume: bool = False
+) -> dict[str, Any]:  # pragma: no cover - needs a GPU and the merged model
     """GPU path: train and save the adapter to `<output_dir>/final` (and one checkpoint per epoch)."""
     from trl import DPOTrainer
 
@@ -621,8 +647,15 @@ def run_dpo(cfg: DpoConfig, *, resume: bool = False) -> dict[str, Any]:  # pragm
         last = get_last_checkpoint(str(out)) if out.is_dir() else None
     result = trainer.train(resume_from_checkpoint=last)
     trainer.save_model(str(out / "final"))
-    summary = {**pairs.info, **dpo_data.stats, "train_loss": result.training_loss, "log_history": trainer.state.log_history}
-    (out / "dpo_run.json").write_text(json.dumps({"config": dataclasses.asdict(cfg), "summary": summary}, default=str, indent=2))
+    summary = {
+        **pairs.info,
+        **dpo_data.stats,
+        "train_loss": result.training_loss,
+        "log_history": trainer.state.log_history,
+    }
+    (out / "dpo_run.json").write_text(
+        json.dumps({"config": dataclasses.asdict(cfg), "summary": summary}, default=str, indent=2)
+    )
     return summary
 
 

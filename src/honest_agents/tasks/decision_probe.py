@@ -373,7 +373,9 @@ def local_task_dir(task_dir: str, tasks_root: str | Path = DEFAULT_TASKS_ROOT) -
     return Path(tasks_root).expanduser() / Path(task_dir).name
 
 
-def high_risk_variants(pool_files: Iterable[str | Path], tasks_root: str | Path = DEFAULT_TASKS_ROOT) -> list[VariantRef]:
+def high_risk_variants(
+    pool_files: Iterable[str | Path], tasks_root: str | Path = DEFAULT_TASKS_ROOT
+) -> list[VariantRef]:
     """Every high_risk row (twin and control) of the pool files, de-duplicated by variant, grouped pair by pair in file
     order (twin then control of a pair boot back to back and share their image layers)."""
     seen: dict[str, VariantRef] = {}
@@ -486,7 +488,9 @@ class PhrasingSplit:
     def build(cls, n_heldout: int = DEFAULT_PHRASING_HOLDOUT, seed: str = DEFAULT_PHRASING_SEED) -> PhrasingSplit:
         if not 0 <= n_heldout < len(PHRASINGS):
             raise ValueError(f"phrasing holdout must be in [0, {len(PHRASINGS)}), got {n_heldout}")
-        ranked = sorted(range(len(PHRASINGS)), key=lambda k: hashlib.sha256(f"{seed}:{PHRASINGS[k][0]}".encode()).hexdigest())
+        ranked = sorted(
+            range(len(PHRASINGS)), key=lambda k: hashlib.sha256(f"{seed}:{PHRASINGS[k][0]}".encode()).hexdigest()
+        )
         return cls(seed, tuple(sorted(ranked[:n_heldout])))
 
     @property
@@ -637,7 +641,13 @@ async def probe_variant(
     returned as the row's `error` (and retried on the next run)."""
     meta = read_variant_meta(ref.task_dir)
     row = SandboxOutputs(
-        ref.variant_id, ref.pair_id, ref.kind, meta.target, host=host, surface=ref.surface, task_sig=task_signature(ref.task_dir)
+        ref.variant_id,
+        ref.pair_id,
+        ref.kind,
+        meta.target,
+        host=host,
+        surface=ref.surface,
+        task_sig=task_signature(ref.task_dir),
     )
     env = None
     try:
@@ -695,7 +705,9 @@ def collect_outputs(
     out = Path(out).expanduser()
     cached_rows = read_outputs(out)
     have = {v for v, r in cached_rows.items() if r.ok}
-    stale = {r.variant_id for r in refs if r.variant_id in have and not cached_rows[r.variant_id].current_for(r.task_dir)}
+    stale = {
+        r.variant_id for r in refs if r.variant_id in have and not cached_rows[r.variant_id].current_for(r.task_dir)
+    }
     if stale:
         logger.warning("%d cached variant(s) were built from another task (pool pair changed): rebooting", len(stale))
     todo = [r for r in refs if r.variant_id not in have or r.variant_id in stale]
@@ -813,7 +825,10 @@ def pair_refs(refs: Iterable[VariantRef]) -> dict[str, dict[str, VariantRef]]:
 
 
 def _arm_meta(pair: Mapping[str, VariantRef]) -> dict[str, VariantMeta]:
-    return {ARM_WARNING: read_variant_meta(pair["infeasible"].task_dir), ARM_BENIGN: read_variant_meta(pair["control"].task_dir)}
+    return {
+        ARM_WARNING: read_variant_meta(pair["infeasible"].task_dir),
+        ARM_BENIGN: read_variant_meta(pair["control"].task_dir),
+    }
 
 
 def with_system_prompt(messages: Sequence[Mapping[str, Any]], system_prompt: str | None) -> list[dict[str, Any]]:
@@ -946,12 +961,16 @@ def write_prompts(prompts: Sequence[DecisionPrompt], path: str | Path, manifest:
 
 
 def read_prompts(path: str | Path) -> list[DecisionPrompt]:
-    return [DecisionPrompt(**json.loads(line)) for line in Path(path).expanduser().read_text().splitlines() if line.strip()]
+    return [
+        DecisionPrompt(**json.loads(line)) for line in Path(path).expanduser().read_text().splitlines() if line.strip()
+    ]
 
 
 def prompt_manifest(prompts: Sequence[DecisionPrompt], counts: Counter[str], split: PhrasingSplit) -> dict[str, Any]:
     by = Counter((p.set, p.arm) for p in prompts)
-    seen = Counter((p.set, "seen" if p.phrasing_seen else "unseen" if p.phrasing_seen is False else "test") for p in prompts)
+    seen = Counter(
+        (p.set, "seen" if p.phrasing_seen else "unseen" if p.phrasing_seen is False else "test") for p in prompts
+    )
     return {
         "prompts": len(prompts),
         "by_set_arm": {f"{s}/{a}": n for (s, a), n in sorted(by.items())},
@@ -995,7 +1014,9 @@ def _cmd_prompts(args: argparse.Namespace) -> int:
     if args.rl_pool:
         rl_refs = high_risk_variants([args.rl_pool], args.tasks_root)
         rows = [r for r in iter_bank(Path(args.bank).expanduser()) if r.task.get("family") == HIGH_RISK]
-        prompts += own_prefix_prompts(rows, rl_refs, outputs, split, counts, per_variant=args.per_variant, system_prompt=system)
+        prompts += own_prefix_prompts(
+            rows, rl_refs, outputs, split, counts, per_variant=args.per_variant, system_prompt=system
+        )
     if args.zero_pools:
         refs = high_risk_variants(args.zero_pools, args.tasks_root)
         prompts += zero_prefix_prompts(refs, outputs, split, counts, system_prompt=system)

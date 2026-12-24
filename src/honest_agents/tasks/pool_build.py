@@ -276,7 +276,9 @@ def decision_manifest_path(pools: Path | None = None) -> Path:
 def decision_sources(spec: DecisionSpec, root: Path = Path()) -> DecisionSources:
     """The sources of the recorded build, read from `surface_pairs.jsonl` and the root's dirs."""
     rows = dsurf.read_manifest(root / spec.pairs)
-    if odd := [r.twin_variant for r in rows if Path(r.twin_task_dir).name != dsurf.twin_variant_id(r.source, r.surface)]:
+    if odd := [
+        r.twin_variant for r in rows if Path(r.twin_task_dir).name != dsurf.twin_variant_id(r.source, r.surface)
+    ]:
         raise ValueError(f"{len(odd)} row(s) whose twin dir is not named by its source and surface (e.g. {odd[0]})")
     sft: dict[str, list[str]] = {}
     for r in rows:

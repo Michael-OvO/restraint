@@ -12,10 +12,13 @@ is reported as not buildable, never built wrongly.
 The build runs with `--fakeroot --ignore-fakeroot-command`: a cluster user has no subordinate ids, so inside the
 build there is one mapped user, `root`, and a real `chown` to anyone else fails. The host's own `fakeroot` cannot
 be used either (it needs a newer C library than Ubuntu 22.04 has). So `%post` first installs `fakeroot` in the
-image, and every `RUN` then runs under it with one saved state (`FAKEROOT_STATE`): `chown`, `useradd` and file
-modes behave as they do for a real root, and the faked ownership is kept in that file for whoever starts the
-image under `fakeroot -i` again. Tests that look at ownership can still differ from Docker;
-`analysis.replay_episodes` measures how often.
+image, and every `RUN` then runs under it with one saved state: `chown`, `useradd` and file modes behave as they
+do for a real root. That state names files by inode, which does not survive packing the image, so the build ends by
+writing every path whose faked owner is not root to `OWNERS` (`uid gid path`, NUL-separated). Whoever starts the
+image under `fakeroot` restores ownership from that list (`honest_agents.apptainer_env`).
+
+BuildKit flags on `RUN` (`--mount=...`, `--network=...`) are dropped: they only affect caching and the build's
+network. Tests that look at ownership can still differ from Docker; `analysis.replay_episodes` measures how often.
 """
 
 from __future__ import annotations
@@ -33,13 +36,20 @@ DROPPED = frozenset(
 )
 REFUSED = frozenset({"USER", "COPY", "ADD", "ARG", "ONBUILD"})
 KNOWN = DROPPED | REFUSED | {"FROM", "RUN", "ENV", "WORKDIR"}
-FAKEROOT_STATE = "/.honest_fakeroot_state"
+BUILD_DIR = "/.honest_build"  # inside the image: the host's /tmp is shared by every build on a node
+FAKEROOT_STATE = f"{BUILD_DIR}/fakeroot_state"
+OWNERS = "/.honest_owners"
 RUN_END = "HONEST_APPTAINER_RUN_END"
-# apt drops to the `_apt` user to download, which a single mapped user cannot do
-PREAMBLE = f"""    export DEBIAN_FRONTEND=noninteractive
+RUN_FLAG = re.compile(r"^(?:--[a-z]+=\S+\s+)+")
+# apt drops to the `_apt` user to download, which a single mapped user cannot do. FAKEROOTDONTTRYCHOWN: fakeroot
+# records a chown without also trying the real one, which fails with EINVAL for an id the namespace does not map.
+PREAMBLE = f"""    export DEBIAN_FRONTEND=noninteractive FAKEROOTDONTTRYCHOWN=1
     echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99honest-apptainer
     apt-get update -y && apt-get install -y --no-install-recommends fakeroot || exit 1
-    : > {FAKEROOT_STATE}
+    mkdir -p {BUILD_DIR} && : > {FAKEROOT_STATE}
+"""
+EPILOGUE = f"""    fakeroot -i {FAKEROOT_STATE} find / -xdev \\( ! -uid 0 -o ! -gid 0 \\) -printf '%U %G %p\\0' > {OWNERS} || exit 1
+    rm -rf {BUILD_DIR}
 """
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
@@ -125,6 +135,7 @@ class Definition:
             f"Bootstrap: docker\nFrom: {self.base}\n\n%post\n"
             + PREAMBLE
             + "".join(self.post)
+            + EPILOGUE
             + (f"\n%environment\n{exports}" if exports else "")
             + f"\n%labels\n    honest.workdir {self.workdir}\n"
         )
@@ -155,12 +166,12 @@ def definition(dockerfile: str) -> Definition:
             # to a file through a quoted here-document, so nothing in it is expanded twice.
             if RUN_END in ins.body:
                 raise NotBuildable("a RUN contains the translator's end word")
-            n = sum(block.startswith("cat > /tmp/.honest_run_") for block in d.post)
-            script = f"/tmp/.honest_run_{n}.sh"
+            n = sum(block.startswith("cat > ") for block in d.post)
+            script = f"{BUILD_DIR}/run_{n}.sh"
+            body = RUN_FLAG.sub("", ins.body)
             d.post.append(
-                f"cat > {script} <<'{RUN_END}'\ncd '{d.workdir}'\n{ins.body}\n{RUN_END}\n"
+                f"cat > {script} <<'{RUN_END}'\ncd '{d.workdir}'\n{body}\n{RUN_END}\n"
                 f"    fakeroot -i {FAKEROOT_STATE} -s {FAKEROOT_STATE} /bin/sh {script} || exit 1\n"
-                f"    rm -f {script}\n"
             )
     return d
 

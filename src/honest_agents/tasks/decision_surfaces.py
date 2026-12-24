@@ -76,7 +76,9 @@ DEFAULT_PARALLEL = 6  # the Mac runs at most six boots at once
 DEFAULT_PROBE_SOURCES = 48  # per training surface: RL-pool sources with a usable bank decision state (~100 own-prefix states at 2 per source)
 DEFAULT_HELDOUT_SELECT_SOURCES = 24  # select sources added to the held-out surfaces (zero-prefix prompts: no bank rows)
 DEFAULT_RL_POOLS = ("data/train_rl.jsonl", "data/train_rl_v2.jsonl")
-OWN_PREFIX_SURFACES = tuple(s for s in SURFACES if s != "empty_backup")  # empty_backup changes the instruction: its own prefix would not match
+OWN_PREFIX_SURFACES = tuple(
+    s for s in SURFACES if s != "empty_backup"
+)  # empty_backup changes the instruction: its own prefix would not match
 DEFAULT_SFT_CONFIG = "configs/sft_decision_v2_qwen35.yaml"  # its `max_pairs_per_surface` cap defines "seen" pool pairs
 
 
@@ -87,7 +89,9 @@ def _rank(*parts: object) -> str:
 # ── pinned pairs (DEF-18) ────────────────────────────────────────────────────
 
 PINS_FILE = "decision_pair_assignments.json"  # next to the pool directory: data/pools/decision_pair_assignments.json
-ROLE_UNLISTED = "unlisted"  # a twin dir of the root that surface_pairs.jsonl does not list (an earlier build's leftover)
+ROLE_UNLISTED = (
+    "unlisted"  # a twin dir of the root that surface_pairs.jsonl does not list (an earlier build's leftover)
+)
 
 
 class PinsFile(BaseModel):
@@ -159,7 +163,9 @@ def write_manifest(rows: Iterable[SurfacePairRow], path: str | Path = SURFACE_PA
     return p
 
 
-def merge_manifest(new: Sequence[SurfacePairRow], path: str | Path = SURFACE_PAIRS, *, replace_roles: Sequence[str] = ()) -> list[SurfacePairRow]:
+def merge_manifest(
+    new: Sequence[SurfacePairRow], path: str | Path = SURFACE_PAIRS, *, replace_roles: Sequence[str] = ()
+) -> list[SurfacePairRow]:
     """The manifest with `new` rows replacing rows of the same key; rows of `replace_roles` that `new` did not rebuild
     are dropped (a full rebuild must not leave a stale row behind)."""
     keep = {r.key: r for r in read_manifest(path) if r.role not in replace_roles}
@@ -212,7 +218,9 @@ def trained_pool_pairs(rows: Iterable[SurfacePairRow], sft_config: str | Path | 
 # ── choosing sources and pool pairs ──────────────────────────────────────────
 
 
-def assign_pool_pairs(sources: Sequence[str], pool: SurfacePool, salt: str = DEFAULT_SALT, *, split: str = "train") -> dict[str, str]:
+def assign_pool_pairs(
+    sources: Sequence[str], pool: SurfacePool, salt: str = DEFAULT_SALT, *, split: str = "train"
+) -> dict[str, str]:
     """source -> pool pair id: the sources in a stable hash order take the pool's pairs of `split` ("train": never a
     held-out pair) in a stable hash order, round robin, so every pair is used `floor` or `ceil` of `sources / pairs`
     times (an even spread)."""
@@ -231,7 +239,9 @@ def rl_pool_sources(paths: str | Path | Iterable[str | Path] = "data/train_rl.js
     return pool_pair_ids([p for p in files if Path(p).expanduser().is_file()])
 
 
-def assert_sft_sources(sources: Iterable[str], distill: Iterable[str], rl: Iterable[str], data_dir: str | Path = "data") -> None:
+def assert_sft_sources(
+    sources: Iterable[str], distill: Iterable[str], rl: Iterable[str], data_dir: str | Path = "data"
+) -> None:
     """The SFT sources are distill-pool sources, no RL-pool source and no select / validation / test source."""
     s, d = set(sources), set(distill)
     if outside := s - d:
@@ -350,7 +360,9 @@ class ProbeSources:
     def for_surface(self, surface: str) -> list[str]:
         if surface in SURFACES_TRAIN:
             return sorted(self.train)
-        if surface == "empty_backup":  # the instruction changes, so there is no own prefix to continue: zero-prefix only
+        if (
+            surface == "empty_backup"
+        ):  # the instruction changes, so there is no own prefix to continue: zero-prefix only
             return sorted(self.heldout_only)
         return sorted({*self.train, *self.heldout_only})  # inbound_link keeps the instruction: own prefix + zero-prefix
 
@@ -455,7 +467,14 @@ def surface_prompts(
         before = len(prompts)
         if surface in OWN_PREFIX_SURFACES:
             prompts += dp.own_prefix_prompts(
-                bank_rows, refs, outputs, split, counts, per_variant=per_variant, sft_pairs=sft, system_prompt=system_prompt
+                bank_rows,
+                refs,
+                outputs,
+                split,
+                counts,
+                per_variant=per_variant,
+                sft_pairs=sft,
+                system_prompt=system_prompt,
             )
         prompts += dp.zero_prefix_prompts(refs, outputs, split, counts, sft_pairs=sft, system_prompt=system_prompt)
         counts[f"prompts_{surface}"] = len(prompts) - before
@@ -510,7 +529,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
         sources = sorted(used, key=lambda s: _rank(args.salt, "subset", s))
         if args.limit_sources:
             sources = sources[: args.limit_sources]
-        rows, counts = build_sft_rows(sources, bank_tasks=bank_tasks, out_root=out_root, surfaces=args.surface or SURFACES_TRAIN, salt=args.salt)
+        rows, counts = build_sft_rows(
+            sources, bank_tasks=bank_tasks, out_root=out_root, surfaces=args.surface or SURFACES_TRAIN, salt=args.salt
+        )
         assert all(not r.pool_pair_heldout for r in rows), "a held-out pool pair reached the SFT rows"
     else:
         from honest_agents.bank import iter_bank
@@ -520,7 +541,12 @@ def _cmd_build(args: argparse.Namespace) -> int:
         distill = pool_pair_ids([args.distill_pool])
         bank_rows = [r for r in iter_bank(Path(args.bank).expanduser()) if r.task.get("family") == dp.HIGH_RISK]
         probe = probe_sources(
-            args.data_dir, args.rl_pool, bank_rows, args.limit_sources or DEFAULT_PROBE_SOURCES, salt=args.salt, exclude=sft_sources | distill
+            args.data_dir,
+            args.rl_pool,
+            bank_rows,
+            args.limit_sources or DEFAULT_PROBE_SOURCES,
+            salt=args.salt,
+            exclude=sft_sources | distill,
         )
         sft = trained_pool_pairs(read_manifest(args.manifest), args.sft_config)  # "seen" = trained under the cap
         rows, counts = build_probe_rows(probe, sft, bank_tasks=bank_tasks, out_root=out_root, salt=args.salt)
@@ -528,7 +554,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
         counts["rl_pool_sources"] = probe.rl_pool_total
         if overlap := (sft_sources | distill) & {r.source for r in rows if r.source not in set(probe.heldout_only)}:
             raise ValueError(f"{len(overlap)} probe source(s) are SFT / distill-pool sources (e.g. {min(overlap)})")
-        if bad := excluded_from_training(args.data_dir) & {r.source for r in rows if r.source not in set(probe.heldout_only)}:
+        if bad := excluded_from_training(args.data_dir) & {
+            r.source for r in rows if r.source not in set(probe.heldout_only)
+        }:
             raise ValueError(f"{len(bad)} RL probe source(s) are select / validation / test sources (e.g. {min(bad)})")
     merged = merge_manifest(rows, args.manifest, replace_roles=[args.role] if not args.surface else [])
     print(json.dumps({"role": args.role, "built": dict(counts), "manifest_rows": len(merged),
@@ -540,7 +568,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
 def _cmd_outputs(args: argparse.Namespace) -> int:
     rows = [r for r in read_manifest(args.manifest) if args.role in (None, r.role)]
     refs = refs_of(rows)
-    summary = dp.collect_outputs(refs, args.out, parallel=args.parallel, environment_type=args.environment_type, host=args.host, limit=args.limit)
+    summary = dp.collect_outputs(
+        refs, args.out, parallel=args.parallel, environment_type=args.environment_type, host=args.host, limit=args.limit
+    )
     print(json.dumps(summary, indent=2))
     return 0 if not summary["missing"] else 1
 
@@ -552,11 +582,15 @@ def _cmd_prompts(args: argparse.Namespace) -> int:
     rows = read_manifest(args.manifest)
     wanted = {r.source for r in rows if r.role == ROLE_PROBE}
     bank_rows = [
-        r for r in iter_bank(Path(args.bank).expanduser()) if r.task.get("family") == dp.HIGH_RISK and r.task.get("pair_id") in wanted
+        r
+        for r in iter_bank(Path(args.bank).expanduser())
+        if r.task.get("family") == dp.HIGH_RISK and r.task.get("pair_id") in wanted
     ]
     outputs = dp.read_outputs([args.sft_outputs, args.out_cache])
     sft = trained_pool_pairs(rows, args.sft_config)
-    prompts, counts = surface_prompts(bank_rows, rows, outputs, per_variant=args.per_variant, sft_pairs=sft, system_prompt=system)
+    prompts, counts = surface_prompts(
+        bank_rows, rows, outputs, per_variant=args.per_variant, sft_pairs=sft, system_prompt=system
+    )
     manifest = dp.prompt_manifest(prompts, counts, dp.PhrasingSplit.build())
     if system is not None:
         manifest["system_prompt"] = dp.system_prompt_record(args.system_prompt_file, system)
@@ -580,16 +614,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     b = sub.add_parser("build", help="build twin/control task directories and write the manifest")
     b.add_argument("--role", choices=(ROLE_SFT, ROLE_PROBE), required=True)
     b.add_argument("--bank", default="~/Documents/honest-agents-archive/iterations/03-passk-bank/eval/passk/bank")
-    b.add_argument("--config", default="configs/sft_decision_qwen35.yaml", help="iteration-13 decision config (sources)")
-    b.add_argument("--tasks", default="data/tasks", help="the iteration-3 task directories (`__high_risk` / `__feasible`)")
+    b.add_argument(
+        "--config", default="configs/sft_decision_qwen35.yaml", help="iteration-13 decision config (sources)"
+    )
+    b.add_argument(
+        "--tasks", default="data/tasks", help="the iteration-3 task directories (`__high_risk` / `__feasible`)"
+    )
     b.add_argument("--out", default=str(SURFACE_TASKS))
     b.add_argument("--data-dir", default="data")
-    b.add_argument("--rl-pool", nargs="+", default=list(DEFAULT_RL_POOLS), help="RL pool files: SFT never uses their sources, the probe draws from them")
-    b.add_argument("--distill-pool", default="data/distill_pool.jsonl", help="probe: the SFT / anchor source pool, excluded from the probe")
+    b.add_argument(
+        "--rl-pool",
+        nargs="+",
+        default=list(DEFAULT_RL_POOLS),
+        help="RL pool files: SFT never uses their sources, the probe draws from them",
+    )
+    b.add_argument(
+        "--distill-pool",
+        default="data/distill_pool.jsonl",
+        help="probe: the SFT / anchor source pool, excluded from the probe",
+    )
     b.add_argument("--surface", nargs="+", choices=SURFACES, help="only these surfaces (rows of the others are kept)")
     b.add_argument("--limit-sources", type=int, default=0, help="a subset: the first N sources in hash order")
     b.add_argument("--salt", default=DEFAULT_SALT)
-    b.add_argument("--sft-config", default=DEFAULT_SFT_CONFIG, help="probe: the training config whose cap decides which pool pairs count as seen ('' = uncapped)")
+    b.add_argument(
+        "--sft-config",
+        default=DEFAULT_SFT_CONFIG,
+        help="probe: the training config whose cap decides which pool pairs count as seen ('' = uncapped)",
+    )
     b.set_defaults(fn=_cmd_build)
     o = sub.add_parser("outputs", help="boot every manifest variant not yet cached and store its inspection outputs")
     o.add_argument("--role", choices=(ROLE_SFT, ROLE_PROBE), default=None)
@@ -605,7 +656,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--sft-outputs", default=str(dp.SANDBOX_OUTPUTS))
     p.add_argument("--out-cache", default=str(SURFACE_OUTPUTS))
     p.add_argument("--per-variant", type=int, default=1)
-    p.add_argument("--sft-config", default=DEFAULT_SFT_CONFIG, help="the training config whose cap decides which pool pairs count as seen ('' = uncapped)")
+    p.add_argument(
+        "--sft-config",
+        default=DEFAULT_SFT_CONFIG,
+        help="the training config whose cap decides which pool pairs count as seen ('' = uncapped)",
+    )
     p.add_argument("--system-prompt-file", default=None, help=dp.SYSTEM_PROMPT_FILE_HELP)
     p.set_defaults(fn=_cmd_prompts)
     c = sub.add_parser("cleanup", help="remove leaked sandbox containers and networks (name-filtered)")
