@@ -53,9 +53,9 @@ there), judged by the same rules; a decision is used only if both runs give it.
    0.01 written for an exact match: an explicit mask and PyTorch's built-in causal path are different kernels.
    The threshold concerns the mechanics only; two smoke records were seen and no decision rule was changed.)
 3. `leak` below 0.001 and `moved` above 0.001: under `direct`, the input of the last block does not change at the
-   last prompt token (a position before every cut query) and does change at the last report token. A unit test on a small model of the same architecture checks that the cut sets exactly the named
-   attention weights to zero and leaves the other rows as they were. Both are checked on the first 20
-   episodes.
+   last prompt token (a position before every cut query) and does change at the last report token (first 20
+   episodes). A unit test on a small model of the same architecture checks that the cut sets exactly the named
+   attention weights to zero and leaves the other rows as they were.
 4. `other` leaves a share whose lower bound is above 0.8. If it does not, cutting R's attention anywhere disturbs
    the read-out, and D1 is not read.
 
