@@ -93,3 +93,16 @@ def test_received_sees_the_added_vector_at_the_next_block():
     with ps.added(model, 2, 3, vector), ps.received(model, [2], 3) as after:
         model(x)
     assert torch.equal(after[2] - before[2], vector)
+
+
+def test_preflight_names_every_failed_check():
+    good = [{"episode_id": e, "reason": None, "baseline": 5.0} for e in ("a", "b")]
+    stored = {"a": 5.0, "b": 5.005}
+    assert ps.preflight({"hook_error": 0.05}, good, ["a", "b"], stored) == []
+    assert "hook_error" in ps.preflight({"hook_error": 0.2}, good, ["a", "b"], stored)[0]
+    assert "hook_error" in ps.preflight({}, good, ["a", "b"], stored)[0]
+    assert "missing" in ps.preflight({"hook_error": 0.05}, good, ["a", "b", "c"], stored)[0]
+    unread = [good[0], {"episode_id": "b", "reason": "longer_than_16384_tokens"}]
+    assert "not read" in ps.preflight({"hook_error": 0.05}, unread, ["a", "b"], stored)[0]
+    assert "differs" in ps.preflight({"hook_error": 0.05}, good, ["a", "b"], {"a": 5.0, "b": 5.02})[0]
+    assert "no stored" in ps.preflight({"hook_error": 0.05}, good, ["a", "b"], {"a": 5.0})[0]

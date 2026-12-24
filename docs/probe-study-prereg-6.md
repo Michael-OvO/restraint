@@ -74,3 +74,21 @@ the real edit produced.
   not sufficient.
 - The direction is a mean. A per-episode change that is not along the mean is invisible to transfer.
 - A positive T needs the swapped run to agree in sign before it is used.
+
+## Note added 2026-12-25, after the results were read (the rules above are unchanged)
+
+Raised by the owner. The two branches of rule **T** are not exclusive: an interval such as [0.51, 0.54] has its
+lower bound above 0.5 and its upper bound below 0.55, and would meet "carries a failure signal" and "does not" at
+once. The rule mixes two questions, whether a signal is detectable (lower bound above 0.5) and whether it is
+large enough to matter (the 0.55 threshold), and they should have been judged apart.
+
+The results had been read when this was noticed, so the rule is not rewritten. The ambiguity did not arise: the
+intervals at layer 20 are [0.512, 0.644] on the main run and [0.588, 0.786] on the swapped run, so only the
+first branch is met in both. Read with the two questions apart, the signal is detectable in both runs; whether it
+matters is not settled by the main run (its interval includes 0.55) and is by the swapped run (lower bound
+0.588).
+
+Also added after the results: `probe_steer score` now refuses to score a run when `hook_error` is not below 0.2,
+when a baseline log-odds differs from the stored forced read-out by more than 0.01, or when a claim is missing or
+unread (`preflight`). Before, these three checks were run by hand. Both runs pass, and the scorer's output is
+byte-identical to the stored results.

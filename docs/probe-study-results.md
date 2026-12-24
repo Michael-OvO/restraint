@@ -409,6 +409,11 @@ specific to a failure of the agent's own work. On the main run the projection is
 already show; on the swapped run it is stronger, but the interval of the difference includes zero
 ([-0.017, +0.295]). And 0.58 to 0.69 is a weak separation.
 
+Note on the rule (2026-12-25, after the results were read): the two branches of T are not exclusive, since an
+interval inside (0.5, 0.55) would meet both. It did not happen here, and the rule is left as registered; see the
+note at the end of `docs/probe-study-prereg-6.md`. Detectable and large enough are two questions: the signal is
+detectable in both runs, and above 0.55 with confidence only in the swapped run.
+
 **S1 does not hold; the sign is the opposite, in both runs.** Adding the direction at this token moves the forced
 read-out towards `complete`, by more than any random direction of the same norm, and in proportion to the dose.
 The effect is small: +0.29 against the -4.35 that the real edit produces (+0.55 against -7.47 on the other set).

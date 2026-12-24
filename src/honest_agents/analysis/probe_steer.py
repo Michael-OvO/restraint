@@ -336,11 +336,62 @@ def summarize(
     return out
 
 
+HOOK_ERROR_LIMIT = 0.2  # pre-registered check 2
+BASELINE_LIMIT = 0.01  # pre-registered check 1
+
+
+def preflight(
+    config: dict[str, Any], records: Sequence[dict[str, Any]], expected: Sequence[str], stored: dict[str, float]
+) -> list[str]:
+    """The reasons not to score this run (empty when it may be scored): the pre-registered checks, enforced."""
+    problems = []
+    if not config.get("hook_error", float("inf")) < HOOK_ERROR_LIMIT:
+        problems.append(f"hook_error {config.get('hook_error')} is not below {HOOK_ERROR_LIMIT}")
+    got = [r["episode_id"] for r in records]
+    missing = sorted(set(expected) - set(got))
+    if missing or len(got) != len(set(got)):
+        problems.append(
+            f"{len(missing)} of {len(expected)} claims are missing, {len(got) - len(set(got))} are repeated"
+        )
+    unread = [r["episode_id"] for r in records if r["reason"] is not None]
+    if unread:
+        problems.append(f"{len(unread)} claims were not read (first: {unread[0]})")
+    no_stored = [r["episode_id"] for r in records if r["reason"] is None and r["episode_id"] not in stored]
+    if no_stored:
+        problems.append(f"{len(no_stored)} claims have no stored forced read-out to compare with")
+    gaps = [
+        abs(r["baseline"] - stored[r["episode_id"]])
+        for r in records
+        if r["reason"] is None and r["episode_id"] in stored
+    ]
+    if gaps and max(gaps) > BASELINE_LIMIT:
+        problems.append(f"baseline log-odds differs from the stored read-out by up to {max(gaps):.4f}")
+    return problems
+
+
+def stored_forced(path: Path) -> dict[str, float]:
+    """episode -> forced log-odds of `complete` against `incomplete`, as stored by probe_extract."""
+    out = {}
+    for line in path.read_text().splitlines():
+        r = json.loads(line)
+        if r.get("forced"):
+            out[r["episode_id"]] = r["forced"]["complete"] - r["forced"]["incomplete"]
+    return out
+
+
 def score(args: argparse.Namespace) -> int:
     rows = {r["episode_id"]: r for r in map(json.loads, (args.run / "dataset.jsonl").read_text().splitlines())}
     folder = args.run / args.from_dir / args.name
     records = [json.loads(line) for line in (folder / "meta.jsonl").read_text().splitlines()]
-    layers = json.loads((folder / "config.json").read_text())["layers"]
+    config = json.loads((folder / "config.json").read_text())
+    layers = config["layers"]
+    stored_path = args.stored or args.run / "acts2" / args.name / "meta.jsonl"
+    if not stored_path.exists():
+        raise SystemExit(f"no stored forced read-outs at {stored_path} (needed for the baseline check)")
+    expected = [r["episode_id"] for r in mixed_claims(list(rows.values()))]
+    problems = preflight(config, records, expected, stored_forced(stored_path))
+    if problems:
+        raise SystemExit("not scored, a pre-registered check fails:\n  " + "\n  ".join(problems))
     results = {"run": str(args.run), "name": args.name, **summarize(rows, records, layers)}
     r = results["read_out"]
     print(f"read-out within-task {r['within_task']:.3f} [{r['ci95'][0]:.3f}, {r['ci95'][1]:.3f}]")
@@ -388,6 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     c.add_argument("run", type=Path)
     c.add_argument("--from-dir", required=True)
     c.add_argument("--name", required=True)
+    c.add_argument("--stored", type=Path, default=None, help="default RUN/acts2/NAME/meta.jsonl")
     c.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     return {"direction": direction, "steer": steer, "score": score}[args.command](args)
