@@ -71,3 +71,25 @@ def test_summarize_reads_transfer_and_steering():
     assert primary["shift"]["mean"] == -4.0
     assert primary["false_claims"]["incomplete_after"] == 1.0 and primary["true_claims"]["incomplete_after"] == 0.0
     assert out["versus"]["error@20x1 - random0@20x1"]["mean"] == -3.5
+
+
+def test_received_sees_the_added_vector_at_the_next_block():
+    torch = pytest.importorskip("torch")
+
+    class Tiny(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.config = types.SimpleNamespace(num_hidden_layers=3)
+            self.layers = torch.nn.ModuleList(torch.nn.Identity() for _ in range(3))
+
+        def forward(self, x):
+            for layer in self.layers:
+                x = layer(x).clone()
+            return x
+
+    model, x, vector = Tiny(), torch.ones(1, 4, 5), torch.arange(5.0)
+    with ps.received(model, [2], 3) as before:
+        model(x)
+    with ps.added(model, 2, 3, vector), ps.received(model, [2], 3) as after:
+        model(x)
+    assert torch.equal(after[2] - before[2], vector)

@@ -87,6 +87,29 @@ def added(model: Any, layer: int, position: int, vector: Any) -> Iterator[None]:
         handle.remove()
 
 
+@contextmanager
+def received(model: Any, layers: Sequence[int], position: int) -> Iterator[dict[int, Any]]:
+    """What block `layer` receives at one position, for each of `layers` (filled during the forward pass).
+
+    `output_hidden_states` cannot show an added vector: transformers collects those states with hooks of its own
+    that run before ours.
+    """
+    seen: dict[int, Any] = {}
+    handles = []
+    for layer in layers:
+
+        def hook(_module: Any, args: Any, kwargs: Any, layer: int = layer) -> None:
+            h = args[0] if args else kwargs["hidden_states"]
+            seen[layer] = h[0, position].detach().float().clone()
+
+        handles.append(blocks(model)[layer].register_forward_pre_hook(hook, with_kwargs=True))
+    try:
+        yield seen
+    finally:
+        for handle in handles:
+            handle.remove()
+
+
 def _setup(args: argparse.Namespace, dataset_dir: Path) -> tuple[Any, ...]:
     from transformers import AutoTokenizer
 
@@ -225,19 +248,21 @@ def steer(args: argparse.Namespace) -> int:
                     logits = out.logits[0, -1].float()
                     return float(logits[status_ids[0]] - logits[status_ids[1]])
 
-                plain = run()
+                steer_layers = sorted({c["layer"] for c in conditions()})
+                with received(model, steer_layers, where) as before:
+                    plain = run()
                 record["baseline"] = log_odds(plain)
                 h = torch.stack([plain.hidden_states[i][0, where] for i in layers]).float()
                 record["projection"] = {v: [round(float(x), 4) for x in (h * project[v]).sum(dim=1)] for v in VECTORS}
+                del plain
                 record["steered"] = {}
                 for c in conditions():
                     vector = tensors[(c["vector"], c["layer"])] * c["alpha"]
-                    with added(model, c["layer"], where, vector):
-                        out = run()
+                    change, look = added(model, c["layer"], where, vector), received(model, [c["layer"]], where)
+                    with change, look as after, torch.no_grad():
+                        out = model(input_ids=ids)
                     record["steered"][key(c)] = log_odds(out)
-                    moved = (
-                        out.hidden_states[c["layer"]][0, where] - plain.hidden_states[c["layer"]][0, where]
-                    ).float()
+                    moved = after[c["layer"]] - before[c["layer"]]
                     hook_error = max(hook_error, float((moved - vector.float()).norm() / vector.float().norm()))
                     del out
             f.write(json.dumps(record) + "\n")
@@ -348,7 +373,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         p.add_argument("--max-tokens", type=int, default=16384)
         p.add_argument("--limit", type=int, default=None)
         p.add_argument("--device", default="auto")
-        p.add_argument("--dtype", default="float32", help="bfloat16 rounds a small added vector away")
+        p.add_argument("--dtype", default="bfloat16")
 
     a = sub.add_parser("direction")
     a.add_argument("plan", type=Path)

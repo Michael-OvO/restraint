@@ -36,11 +36,12 @@ layers 18 and 22, strength 1.
 
 ## Checks before any number is read
 
-1. Every claim's prompt has the stored number of tokens. The model runs in float32 here (in bfloat16 a small added
-   vector is partly rounded away: the first smoke run showed a `hook_error` of 1.0), so the unsteered log-odds is
-   not bit-equal to the stored bfloat16 read-out: its within-task AUROC must be within 0.01 of the stored one and
-   the two must correlate above 0.99.
-2. `hook_error` (relative distance between the state change the hook made and the vector) is below 0.05.
+1. Every claim's prompt has the stored number of tokens; the unsteered log-odds equals the stored forced read-out
+   within 0.01.
+2. `hook_error` is below 0.2: the relative distance between the vector and the change in what the next block
+   receives at that token. The model runs in bfloat16, which rounds each added element, so it is not zero. (Two
+   smoke runs were spent on this check: `output_hidden_states` does not show an added vector, because transformers
+   collects those states with hooks that run before ours, and a float32 run did not fit in the GPU's memory.)
 3. The norms of the directions against the norm of the state are reported (`directions.json`), so that "strength
    1" can be read as a fraction of the state.
 
