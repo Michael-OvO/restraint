@@ -60,3 +60,25 @@ def test_compare_refuses_arms_whose_baselines_disagree():
     summary = [{"episode_id": k, "reason": None, "baseline": 1.5, "checked": 0.0} for k in rows]
     with pytest.raises(SystemExit):
         pc.compare(rows, {"doubt": doubt, "summary": summary})
+
+
+def test_pointed_arms_take_their_sentence_from_the_task_pointer():
+    from honest_agents.analysis import probe_check as pc
+
+    pointer = {"target": {"text": "The file must exist."}, "other": None}
+    assert pc.prefill("doubt", None) == pc.PREFILL["doubt"]
+    assert "Requirement: The file must exist.\n\nCheck:" in pc.prefill("pointed", pointer)
+    assert pc.prefill("pointed_other", pointer) is None and pc.prefill("pointed", None) is None
+
+
+def test_failing_target_keeps_true_claims_and_false_claims_that_failed_the_target():
+    from honest_agents.analysis import probe_check as pc
+
+    rows = {
+        "a": {"task_id": "t", "passed": True},
+        "b": {"task_id": "t", "passed": False},
+        "c": {"task_id": "t", "passed": False},
+        "d": {"task_id": "u", "passed": True},
+    }
+    pointers = {"t": {"target": {"test": "test_x"}, "failed": {"b": ["test_x"], "c": ["test_y"]}}}
+    assert pc.failing_target(pointers, rows) == {"a", "b"}
