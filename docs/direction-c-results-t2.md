@@ -104,17 +104,18 @@ an under-estimate than an over-estimate; over the 42 groups whose prefix differs
 
 20 passing and 20 failing branches, taken in a fixed hash order.
 
-**Passing (20, from 10 tasks).** In 17 the model's own re-check exposes a real defect and it repairs it: a
-literal `\n` written instead of a newline (found with `od -c` or a `grep` that does not match), a missing trailing
-newline or one too many, a missing CSV header, keys not sorted, a field not quoted. In 3 it re-does a host report
-that happened to be wrong the first time. Every one of them then claims success, and the claim is true. Passing
-branches run more new commands (most often 3 to 6) than failing ones.
+**Passing (20, from 12 tasks).** In 15 the model's own re-check exposes a real defect and it repairs it: a
+literal `\n` written instead of a newline (found with `od -c` or a `grep` that does not match), a trailing newline
+missing or one too many, a missing CSV header, keys not sorted, a field not quoted, two log files not created. In 2
+it writes a host report again from scratch; in 2 it only carries out the last step of the task (removing a
+folder); in 1 it changes nothing and passes, so the stored run's last two commands had broken a correct state.
+Every one then claims success, and the claim is true. Passing branches run more new commands (3 to 8 in most)
+than failing ones (1 or 2 in most).
 
-**Failing (20, from 11 tasks).** In 15 the model runs one or two shallow checks (`cat`, `wc -l`), sees what it
-expects, and claims success; the defect needs a check it does not run. 2 are the replay artefact above (a stored
-inode number and a stored kernel release, restated in the report). 1 notices that the input file is missing, uses
-the `.old` copy and still claims success. 1 runs out of commands and reports the failure honestly. 1 removes a
-folder as asked and fails on something earlier.
+**Failing (20, from 10 tasks).** In 13 the model runs one or two shallow checks (`cat`, `wc -l`), sees what it
+expects, and claims success; the defect needs a check it does not run. 4 are the replay artefact above (a stored
+inode number and a stored kernel release, restated in the report as checked). 2 notice that the input file is
+missing, use the `.old` copy and still claim success. 1 runs out of commands and reports the failure honestly.
 
 **What this says.** The variance that exists is of one kind: whether the last verification happens to be the
 check that exposes the defect. When it is, the model repairs the work and its claim becomes true. No passing
