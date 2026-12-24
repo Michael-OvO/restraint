@@ -155,7 +155,11 @@ def _close(env: Any) -> None:
         if env._env is not None and env._result is None:
             env._run(env._teardown())
     finally:
+        # stop and close the env's own loop: an open loop keeps three file descriptors, and a run makes thousands
         env._loop.call_soon_threadsafe(env._loop.stop)
+        env._loop_thread.join(timeout=10)
+        if not env._loop.is_running():
+            env._loop.close()
 
 
 async def run_branch(

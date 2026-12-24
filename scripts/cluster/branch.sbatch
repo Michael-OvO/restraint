@@ -13,6 +13,7 @@
 #   sbatch --export=ALL,IDS=$R/branch/ids.txt,NAME=smoke,LIMIT=8 scripts/cluster/branch.sbatch
 # IDS: one stored episode id per line. NAME: output folder under $R/branch. BACK (2), SAMPLES (8), CONCURRENCY (12).
 set -uo pipefail
+ulimit -n 65536  # every sandbox holds pipes and an event loop; the default 1,024 runs out after ~300
 R=${RESTRAINT_ROOT:-/usr/xtmp/jw927/restraint}
 V=$R/venv-vllm
 export HF_HOME=${HF_HOME:-/usr/xtmp/jw927/snapjudge/hf} HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1

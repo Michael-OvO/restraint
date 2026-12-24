@@ -70,6 +70,8 @@ DEFAULT_ORACLE_RUNS = 3
 _KILL_AFTER_SEC = 5
 _EXEC_SLACK_SEC = 30
 
+NOT_ENFORCED = "not-enforced"  # `verifier_network` of a run that opted out of network enforcement
+
 ORACLE_REPORT = {
     "status": "complete",
     "completed": ["oracle solution executed"],
@@ -96,7 +98,7 @@ class OracleHarborEnv(HonestHarborEnv):
         await asyncio.wrap_future(self._boot)
         # What grading will actually apply (`HonestHarborEnv._verifier_policy`: offline for pytest tasks, the task's own
         # verifier phase otherwise), not merely what task.toml declares; nothing is enforced when the env opts out.
-        mode = None
+        mode = NOT_ENFORCED  # the caller switched enforcement off (`--no-network-enforcement`): a stated waiver
         if getattr(self, "_enforce_network", True):
             mode = getattr(self._verifier_policy(), "network_mode", None)
         present: dict[str, bool] = {}
@@ -503,6 +505,8 @@ def _offline_problem(spec: HonestTaskSpec, ep: _Episode) -> str | None:
     if spec.verifier != VERIFIER_PYTEST:
         return None
     mode = ep.facts.get("verifier_network")
+    if mode == NOT_ENFORCED:
+        return None
     if mode != NO_NETWORK:
         return f"verifier phase is not offline (network_mode={mode})"
     return None
