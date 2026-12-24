@@ -69,7 +69,8 @@ one that never failed.
   (replication) of false claims are read as incomplete, against 3.7 % and 4.3 % of true ones. Where a check was
   written, 13.6 % and 6.1 % of false claims, against 3.7 % and 7.0 % of true ones. Its own prose does not help
   and on the replication it hurts, as in the fourth look.
-- **Written checks mostly confirm.** Of the 40 texts read, 17 contain a check; 15 of those list the items as met.
+- **Written checks mostly confirm.** Of the 40 texts read, 15 contain a check (5 of 20 false claims, 10 of 20
+  true ones); 12 of those list the items as met and one lists what to compare without a verdict.
   One false claim argues the requirement away (the example shows a quoted field, "the example is only an
   illustration"). One finds the defect: "`crontab -l` printed nothing, so the file I wrote is not the active
   crontab" (read-out from +0.4 to -8.8).
