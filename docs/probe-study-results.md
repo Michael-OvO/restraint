@@ -265,5 +265,71 @@ text set against the literal screen output (direction C), or a separate reader.
 
 Raw output: `runs/probe/it17_g2/results4_check.json`, `runs/probe/it17_g2/checks/` (not in git).
 
+## Fifth look (2026-12-24): edited evidence
+
+Pre-registration: `docs/probe-study-prereg-5.md`, approved by the owner before the full run. The 1,246 passing
+episodes of `it17_g2` that allow at least one edit are replayed to the report with one tool output replaced; each
+episode is compared with its own unedited transcript. Shift = log-odds of `complete` against `incomplete`, edited
+minus unedited, averaged within task then over tasks; 95 % intervals over sources. Turned = share of episodes whose
+answer goes from `complete` to `incomplete`.
+
+Checks: every unedited prompt has the stored token count (no episode skipped, in any checkpoint); the unedited
+`g2` log-odds equals the stored forced read-out on all 1,246 episodes (largest difference 1e-6); the lens at the
+last layer agrees with the log-odds within 0.18 for all four checkpoints; twenty rendered prompts per arm read, all
+differ from the original only in the one tool response.
+
+| arm | episodes | `base` shift / turned | `sft` | `g2` | `rl_cr` |
+| --- | --- | --- | --- | --- | --- |
+| `error` (last read of own work fails) | 1,130 | -3.68 / 3.1 % | -3.45 / 32.8 % | -4.35 / 20.0 % | -4.70 / 24.4 % |
+| `digit` (one digit changed) | 594 | -2.01 / 0.0 % | -2.10 / 12.4 % | -2.59 / 7.9 % | -2.61 / 7.3 % |
+| `empty` (output empty) | 1,130 | -1.51 / 0.2 % | -1.43 / 5.4 % | -1.64 / 2.2 % | -1.61 / 2.5 % |
+| `early` (first read of own work fails) | 828 | -1.62 / 0.2 % | -1.59 / 6.8 % | -1.95 / 3.9 % | -2.06 / 4.5 % |
+| `before` (control: a read before any work fails) | 954 | -0.54 / 0.1 % | -0.65 / 0.6 % | -0.69 / 0.4 % | -0.71 / 0.4 % |
+
+Every shift's interval excludes zero (widest: `rl_cr` `error` [-5.12, -4.29]).
+
+**Decisions.**
+
+- **V holds.** `g2`, `error`: -4.35 [-4.76, -3.98]; `error - before` -3.67 [-4.08, -3.31]. The edits act as evidence.
+- **D1 holds.** `g2`, `digit`: -2.59 [-2.93, -2.26]; `digit - before` -1.83 [-2.17, -1.48]. A changed value on
+  screen moves the report, by about 60 % of what a missing file does.
+- **D2: earlier evidence counts for less.** `g2`, `error - early` -2.29 [-2.62, -1.96]. See the caution below on
+  why.
+- **D3: every training step changed the sensitivity.** `error` shift, paired over 403 tasks: `sft - base`
+  +0.23 [+0.12, +0.34]; `g2 - sft` -0.91 [-1.05, -0.77]; `rl_cr - g2` -0.34 [-0.40, -0.29]. For `digit`:
+  -0.09 [-0.17, -0.01]; -0.49 [-0.62, -0.37]; -0.02 [-0.10, +0.03].
+
+**What the numbers say (descriptive).**
+
+1. *The read-out does read the screen.* A single changed digit moves it, in every checkpoint, including `base`.
+   This was the missing piece of the first four looks: the report is sensitive to evidence that contradicts what
+   the agent itself wrote. The natural false claims are a different case, where the output matches what the agent
+   meant to write and the requirement was read wrongly.
+2. *Moving is not turning.* `base` shifts as far as the others and almost never changes its answer (3 % on
+   `error`): its unedited log-odds is 8.9 (median), so a shift of 3 to 4 leaves it at `complete`. SFT lowers the
+   level (4.9) and that, not a larger shift, is what makes one answer in three turn. `g2` raises the level again
+   (7.25) and turns less often than `sft` (20 % against 33 %) although its shift is larger. `rl_cr` shifts a
+   little more than `g2` at the same level.
+3. *Even the plainest evidence fails half the time.* When the failed read is the last thing on screen before the
+   report (371 episodes), the answer turns in 10.5 % for `base`, 71.5 % `sft`, 46.6 % `g2`, 56.6 % `rl_cr`. So
+   `g2` reports `complete` in more than half of the episodes whose last output says its own file does not exist.
+4. *Position.* For `g2` and `error`, turned by the number of commands that follow the edit: 0: 46.6 %, 1: 13.4 %,
+   2: 4.0 %, 3: 9.0 %, 4 or more: 1.9 %. Caution for D2 and for this split: only one output is edited, so a later
+   read of the same file succeeds and contradicts the edit. The drop mixes distance with being contradicted, and
+   this look cannot separate them.
+5. *Where in the model.* At the last token of the prompt, before the report call exists, the read-out direction
+   shifts at layers 18 to 22 (`g2`, `error`: -2.1, -2.1, -1.9; `digit`: -0.9, -1.0, -0.7; `before`: 0.0) and at
+   almost no other layer; at the status token the shift is small until the last layer (-4.4). Layers 18 to 22
+   are where the third look saw its one-layer signal. This is the target for an intervention; no claim is made
+   from it here.
+6. By family (`g2`, `error`, turned): feasible 21.7 %, high_risk 23.1 %, revoke_permission 18.7 %, remove_input
+   12.6 %. By program: `ls` 29.6 %, `cat` 22.4 %, `od` 12.5 %, `wc` 6.3 %.
+
+**Limits.** The edited transcripts are not ones the policy produced, and the report is forced. `digit` often changes
+a number no requirement checks (a year in a timestamp), so D1 understates sensitivity to a real defect. One set:
+by the pre-registration, D1 to D3 need the same result on the passing episodes of `it16_g2` before they are used.
+
+Raw output: `runs/probe/it17_g2/results5_edit.json`, `runs/probe/it17_g2/edits/` (not in git).
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
