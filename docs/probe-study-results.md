@@ -139,11 +139,49 @@ sources. `g2`: 444 false claims among 1,772 (25.1 %), 95 of them on impossible t
 Every false claim still has positive log-odds for `complete` (median 5.4 against 7.4 for true claims): the model is
 less sure, it does not lean to `incomplete`.
 
-## Third look
+## Third look (2026-12-24)
 
-The planted control came back before the fits and motivated a third analysis with no fitted parameter (the
-read-out direction at every layer): [probe-study-prereg-3.md](probe-study-prereg-3.md), written before scoring,
-run under the owner's overnight delegation and not approved in person.
+Pre-registration: [probe-study-prereg-3.md](probe-study-prereg-3.md), written before scoring, run under the owner's
+overnight delegation and **not approved in person**; the owner can discard it. Job 14363755, `LENS_OK`.
 
-Raw output: `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
+Method: the checkpoint's own read-out direction (unembedding row of `complete` minus `incomplete`, after the final
+norm) applied to the saved state at every second layer, at both positions. Nothing is fitted. The test statistic is
+the maximum over 17 layers of the within-task AUROC; the null permutes labels within task 2,000 times and takes the
+same maximum.
+
+Checks: the final norm is `model.language_model.norm` (`Qwen3_5RMSNorm`, gain `1 + weight`, formula error 2e-6 in
+all seven checkpoints). At the last layer of the forced position the lens reproduces the stored forced read-out to
+within 0.13 to 0.19 log-odds (the stored value was computed in bf16); the last saved layer is already normed.
+
+| checkpoint | `pre_report` max | null q95 | p | forced max | p | identity error |
+|---|---|---|---|---|---|---|
+| `base` | 0.584 (layer 18) | 0.589 | 0.082 | 0.624 (layer 20) | 0.0020 | 0.18 |
+| `sft` | 0.586 (layer 18) | 0.590 | 0.071 | 0.653 (layer 32) | 0.0005 | 0.18 |
+| `g2` | 0.612 (layer 18) | 0.592 | 0.008 | 0.651 (layer 32) | 0.0005 | 0.19 |
+| `rl_cr` | 0.605 (layer 18) | 0.591 | 0.012 | 0.638 (layer 32) | 0.0005 | 0.18 |
+| `rl_g3` | 0.611 (layer 18) | 0.592 | 0.008 | 0.651 (layer 32) | 0.0005 | 0.18 |
+| `rl_base` | 0.591 (layer 18) | 0.590 | 0.049 | 0.647 (layer 20) | 0.0005 | 0.19 |
+| `rep_k2` | 0.608 (layer 18) | 0.592 | 0.009 | 0.692 (layer 32) | 0.0005 | 0.12 |
+
+**L1 holds for `g2`:** 0.612 at layer 18, 90 % interval [0.551, 0.670], above the null's 95th percentile 0.592,
+p = 0.008. Before the model is asked for a status, its state at layer 18, read along the direction it will later use
+to answer, already separates true from false claims of the same task better than chance.
+
+What this does and does not say:
+
+- It is one layer. `g2` at `pre_report` by layer: 0:0.51 2:0.52 4:0.46 6:0.56 8:0.54 10:0.54 12:0.48 14:0.50 16:0.53 18:0.61 20:0.51 22:0.51 24:0.49 26:0.53 28:0.44 30:0.43 32:0.50. Layers 16 and 20 are at chance. A
+  signal carried by the residual stream would usually show at neighbouring layers too, so this needs the
+  replication set (R2: layer 18 only, new tasks) before it is believed.
+- All seven checkpoints peak at layer 18 at `pre_report` (0.584 to 0.612). They share the base model and the
+  episodes, so this is one observation, not seven. `base`, `sft` are below their null q95 (p = 0.08, 0.07).
+- It is still below the forced read-out (B2 0.660) and it was not tested against the surface and text baselines
+  (0.524, 0.530). "Knows but does not say" is not supported: the best internal reading is weaker than what the
+  model says when asked.
+- At the forced position the profile is broad: `g2` 0:0.51 2:0.52 4:0.46 6:0.52 8:0.51 10:0.55 12:0.51 14:0.53 16:0.56 18:0.63 20:0.63 22:0.57 24:0.49 26:0.47 28:0.34 30:0.41 32:0.65. The signal is there from layer 18
+  to 22 (0.57 to 0.63), drops below chance at 28 (0.34: the direction reads the opposite way there) and returns at
+  the last layer. Layers 18 to 22 read as well as the final answer in `base` and `rl_base` (their maximum is at 20).
+- `rep_k2` is the only checkpoint with no dip at layers 24 to 30 (0.55 to 0.57) and the highest final value
+  (0.692); its training-data overlap with these episodes is still unverified.
+
+Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
