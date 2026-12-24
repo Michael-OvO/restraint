@@ -133,3 +133,17 @@ def test_select_keeps_reproduced_episodes_and_takes_the_smoke_set_from_the_tail(
 def test_solvable_tasks_and_task_of():
     assert be.solvable([{"variant_id": "t1", "ok": True}, {"variant_id": "t2", "ok": False}]) == {"t1"}
     assert be.task_of("src__task_000_ab__high_risk__control__s3__8a5fc6") == "src__task_000_ab__high_risk__control"
+
+
+def test_fidelity_counts_stored_verdicts_that_come_back():
+    def row(i, status, stored, now, surface="feasible"):
+        return {"episode_id": str(i), "status": status, "archived_tests_passed": stored, "tests_passed": now,
+                "case": "a", "archived_case": "a", "surface": surface}  # fmt: skip
+
+    rows = [row(0, "replayable", True, True), row(1, "replayable", True, False), row(2, "replayable", False, False),
+            row(3, "not_replayable", True, None), row(4, "boot_failed", False, None, "high_risk")]  # fmt: skip
+    f = be.fidelity(rows)
+    assert f["overall"]["stored_pass"]["graded"]["k"] == 1 and f["overall"]["stored_pass"]["graded"]["n"] == 2
+    assert f["overall"]["stored_pass"]["all"]["n"] == 3 and f["overall"]["stored_fail"]["all"] == {
+        "k": 1, "n": 2, "share": 0.5, "ci95": f["overall"]["stored_fail"]["all"]["ci95"]}  # fmt: skip
+    assert set(f["by_family"]) == {"feasible", "high_risk"}

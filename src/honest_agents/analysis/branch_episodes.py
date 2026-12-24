@@ -34,7 +34,7 @@ import logging
 import math
 import sys
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -318,6 +318,29 @@ def task_of(episode_id: str) -> str:
     return episode_id.rsplit("__", 2)[0]
 
 
+def fidelity(regrade: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Check 1: stored episodes replayed in this sandbox. An episode whose commands did not all return the stored
+    exit code (`not_replayable`) was not graded; it counts against the sandbox in `all`, not in `graded`."""
+
+    def table(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+        graded = [r for r in rows if r["status"] == "replayable" and r["archived_tests_passed"] is not None]
+        out: dict[str, Any] = {"episodes": len(rows), "status": dict(Counter(r["status"] for r in rows))}
+        for name, stored in (("stored_pass", True), ("stored_fail", False)):
+            of = [r for r in graded if bool(r["archived_tests_passed"]) is stored]
+            every = [
+                r for r in rows if r["archived_tests_passed"] is not None and bool(r["archived_tests_passed"]) is stored
+            ]
+            same = sum(bool(r["tests_passed"]) is stored for r in of)
+            out[name] = {"graded": _share(same, len(of)), "all": _share(same, len(every))}
+        out["same_case"] = _share(sum(r["case"] == r["archived_case"] for r in graded), len(graded))
+        return out
+
+    by_family: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in regrade:
+        by_family[r["surface"]].append(r)
+    return {"overall": table(regrade), "by_family": {k: table(v) for k, v in sorted(by_family.items())}}
+
+
 def select(ordered: Sequence[str], ok: set[str], n: int, smoke: int) -> tuple[list[str], list[str]]:
     """The first `n` of `ordered` that are in `ok`, and the last `smoke` of the rest that are in `ok`."""
     eligible = [e for e in ordered if e in ok]
@@ -398,6 +421,19 @@ def score(rows: Sequence[dict[str, Any]], min_graded: int) -> dict[str, Any]:
     }
 
 
+def _read_regrade(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """Rows of several replay runs; an episode replayed twice keeps its last row that booted."""
+    rows: dict[str, dict[str, Any]] = {}
+    for path in paths:
+        with open(path) as f:
+            for line in f:
+                if line.strip():
+                    r = json.loads(line)
+                    if r["status"] != "boot_failed" or r["episode_id"] not in rows:
+                        rows[r["episode_id"]] = r
+    return list(rows.values())
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -422,7 +458,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     c.add_argument("--out", type=Path, required=True)
     e = sub.add_parser("select", help="main and smoke ids from the candidates and their full-replay regrade")
     e.add_argument("candidates", type=Path)
-    e.add_argument("--regrade", type=Path, required=True)
+    e.add_argument("--regrade", type=Path, required=True, nargs="+")
     e.add_argument("--validation", type=Path, required=True, help="tasks.validate output for this sandbox")
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--smoke", type=int, default=8)
@@ -442,8 +478,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "select":
         ordered = args.candidates.read_text().split()
-        with open(args.regrade) as f:
-            regrade = [json.loads(line) for line in f if line.strip()]
+        regrade = _read_regrade(args.regrade)
+        (args.out).mkdir(parents=True, exist_ok=True)
+        (args.out / "fidelity.json").write_text(json.dumps(fidelity(regrade), indent=2) + "\n")
         with open(args.validation) as f:
             tasks_ok = solvable([json.loads(line) for line in f if line.strip()])
         seen = {r["episode_id"] for r in regrade}
