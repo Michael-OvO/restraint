@@ -126,10 +126,25 @@ except by running out of budget.
 
 Same 100 sources, 8 endings each, every branch graded.
 
-| `back` | what is sampled again | mixed groups | all fail | branches passing | branches claiming success falsely |
-|---|---|---|---|---|---|
-| 0 | the report turn only (the model may still run commands) | 9 (4.8 to 16.2 %) | 91 | 18 of 800 (2.3 %) | 736 (92.0 %) |
-| 2 | the last two commands and the report (main arm) | 17 (10.9 to 25.5 %) | 83 | 53 of 800 (6.6 %) | 681 (85.1 %) |
+| `back` | what is sampled again | mixed groups | all fail | all pass | branches passing | branches claiming success falsely |
+|---|---|---|---|---|---|---|
+| 0 | the report turn only (the model may still run commands) | 9 (4.8 to 16.2 %) | 91 | 0 | 18 of 800 (2.3 %) | 736 (92.0 %) |
+| 2 | the last two commands and the report (main arm) | 17 (10.9 to 25.5 %) | 83 | 0 | 53 of 800 (6.6 %) | 681 (85.1 %) |
+| 4 | the last four commands and the report | B4_ROW |
+| 99 | the whole episode, from the task statement | 75 (65.7 to 82.5 %) | 17 | 8 | 368 of 800 (46.0 %) | 292 (36.5 %) |
 
 At `back=0` the model reports at once in 546 of 800 branches and repeats the false claim. 8 of the 9 groups mixed
 at `back=0` are also mixed at `back=2`.
+
+**From scratch the same tasks are open.** Started again from the task statement, three quarters of these tasks
+have both passing and failing episodes among 8, and 46 % of episodes pass. Two commands before the report, 83 %
+of them are closed: every ending fails. So the outcome of these episodes is settled well before the endgame; by
+the time the model is checking its work, the defect is already in the files and the checks it tends to run do not
+show it.
+
+### Check 3: is the sandbox's policy the stored policy?
+
+The `back=99` arm is a fresh run of the stored policy on these 100 tasks in this sandbox. Its pass rate is 46.0 %
+(368 of 800). The stored run's other episodes of the same tasks (the three samples per task that were not the
+selected false claim) pass at 48.7 % (146 of 300): a difference of 0.027, inside the registered 0.15. False claims
+of success: 36.5 % here, 33.0 % there. The server, the adapter and the sandbox reproduce the stored behaviour.
