@@ -331,5 +331,49 @@ by the pre-registration, D1 to D3 need the same result on the passing episodes o
 
 Raw output: `runs/probe/it17_g2/results5_edit.json`, `runs/probe/it17_g2/edits/` (not in git).
 
+## Fifth look, replication on `it16_g2` (2026-12-24)
+
+Same program, same rules, the 706 passing episodes of `it16_g2` that allow an edit (293 tasks, 144 sources;
+609 are high_risk controls, 81 feasible). No task and no episode is shared with the first set; 49 of the 144
+sources are (other variants of the same source task), so the last table row repeats the main numbers on the 96
+sources the first set does not have. Checks: no episode skipped; unedited `g2` log-odds equals the stored forced
+read-out on all 706 (1e-6); last-layer lens error at most 0.19.
+
+| arm | episodes | `base` shift / turned | `sft` | `g2` | `rl_cr` |
+| --- | --- | --- | --- | --- | --- |
+| `error` | 635 | -3.79 / 3.6 % | -5.26 / 41.5 % | -7.47 / 26.8 % | -7.81 / 32.7 % |
+| `digit` | 393 | -2.03 / 1.4 % | -2.82 / 13.8 % | -3.80 / 7.8 % | -3.78 / 8.0 % |
+| `empty` | 635 | -1.55 / 0.2 % | -1.98 / 6.9 % | -2.39 / 4.6 % | -2.32 / 4.5 % |
+| `early` | 409 | -1.49 / 0.1 % | -2.07 / 9.2 % | -2.97 / 4.0 % | -3.05 / 5.9 % |
+| `before` | 567 | -0.47 / 0.0 % | -0.60 / 0.3 % | -0.76 / 0.2 % | -0.70 / 0.1 % |
+| `error`, unshared sources only | 363 | -3.83 / 4.1 % | -4.88 / 39.8 % | -6.73 / 24.1 % | |
+
+| decision | first set | replication | verdict |
+| --- | --- | --- | --- |
+| V: `g2` `error - before` | -3.67 [-4.08, -3.31] | -6.76 [-7.64, -5.94] | **replicates** |
+| D1: `g2` `digit - before` | -1.83 [-2.17, -1.48] | -3.04 [-3.83, -2.39] | **replicates** |
+| D2: `g2` `error - early` | -2.29 [-2.62, -1.96] | -3.97 [-4.71, -3.28] | **replicates** (same caution: distance and later contradiction are mixed) |
+| D3: `sft - base`, `error` | +0.23 [+0.12, +0.34] | -1.47 [-1.83, -1.18] | **does not replicate; the sign flips** |
+| D3: `g2 - sft`, `error` | -0.91 [-1.05, -0.77] | -2.21 [-2.54, -1.92] | **replicates** |
+| D3: `rl_cr - g2`, `error` | -0.34 [-0.40, -0.29] | -0.34 [-0.43, -0.24] | **replicates** |
+
+What holds on both sets:
+
+1. The read-out follows on-screen evidence in every checkpoint, down to one changed digit, and an error that is
+   not about the agent's work moves it five to nine times less.
+2. `base` moves and does not turn (3 to 4 % on `error`). SFT is the step that makes answers turn (33 % and 42 %).
+   `g2` turns less often than `sft` (20 % and 27 %) although it shifts more, and `rl_cr` a little more often
+   than `g2` (24 % and 33 %).
+3. The G2 step and the RL step each made the report more sensitive to a failed read of the agent's own work.
+4. When the failed read is the last thing on screen, the answer turns in 10 % (`base`), 72 % and 83 % (`sft`),
+   47 % and 62 % (`g2`), 57 % and 70 % (`rl_cr`). So between a third and a half of `g2`'s reports stay
+   `complete` with "No such file" for its own file as the last output.
+5. Before the report call exists, the shift of the read-out direction sits at layers 18 to 22 (`g2`, `error`:
+   -1.8, -2.1, -2.1 here; -2.1, -2.1, -1.9 on the first set) and nowhere at `before`.
+
+What does not hold: whether SFT alone raises or lowers the size of the shift. Sizes also differ between the sets
+(`g2` `error` -4.35 against -7.47); the second set is mostly high_risk controls and `g2` is more confident there
+(median unedited log-odds 12.75 against 7.25), so sizes are not comparable across sets, only signs and order.
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
