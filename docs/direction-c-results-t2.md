@@ -3,10 +3,13 @@
 Pre-registration: `docs/direction-c-prereg-t2.md` (written during unattended work on 2026-12-25; not approved in
 person). Train-side data only. Free department cluster.
 
-**Status on 2026-12-25: the sandbox and the selection are done; no branch has been sampled yet.** The account's
-limit of 50 GPUs is taken up by the owner's other projects (30 + 20 cards), and the one lab node is full with
-lab-mates waiting, so the sampling job (`rst-branch-t2`, one card) is still in the queue. Sections 1 and 2 below
-need no GPU and are final. Section 3 is empty until the job runs.
+**Status on 2026-12-25: the main arm (`back=2`) is done and scored; the arms `back` 0, 99 and 4 are running on
+the same card and are added below when they finish.**
+
+**Main result.** Of 100 stored false claims, branched two commands before the report with 8 sampled endings each,
+**17 groups hold both a passing and a failing ending** (17 %, 95 % interval 10.9 to 25.5). The other 83 fail in
+all 8. By the registered rule M1 (lower bound above 25 % → material; upper bound below 15 % → not worth a training
+run) this is **unclear**: the interval covers both thresholds' gap. The side bet (at least 40 %) is lost.
 
 ## 1. Sandbox (check 1)
 
@@ -51,6 +54,69 @@ Both kinds are removed by the selection rule, not by hand.
 again, same case); 177 are in tasks the sandbox can pass; 167 meet both. **Main set: the first 100. Smoke set: the
 last 8 of the remaining 67.** The lists are in `/usr/xtmp/jw927/restraint/branch/selection/` on the cluster.
 
-## 3. Branches
+## 3. Branches, `back=2` (main arm)
 
-Not run yet.
+Job `rst-branch-t2` on one A5000. Smoke set first: 64 of 64 branches graded (the gate reads nothing else). Then the
+main set: 800 of 800 branches graded, every group judged.
+
+| | groups (of 100) | 95 % interval |
+|---|---|---|
+| both a pass and a fail (M1) | 17 | 10.9 to 25.5 % |
+| all 8 fail | 83 | 74.5 to 89.1 % |
+| all 8 pass | 0 | 0 to 3.7 % |
+| both a false claim and another report | 32 | 23.7 to 41.7 % |
+| reward differs inside the group | 33 | 24.6 to 42.7 % |
+
+Branches: 53 of 800 pass (6.6 %); 681 are false claims of success again (85.1 %); 49 blame something falsely, 14
+report the failure honestly, 3 stop without a report. Passes per mixed group: 1 (6 groups), 2 (3), 3 (1), 4 (3),
+6 (2), 7 (2). Mean within-group standard deviation of the reward: 0.21.
+
+By family, mixed groups / groups: feasible 8 of 41; remove-input control 5 of 22; high-risk control 2 of 29;
+revoke-permission control 2 of 8.
+
+### Check 2: the replayed prefix
+
+Only 96 of 800 branches (12 groups) replayed a prefix whose outputs are byte-identical to the stored ones; the
+registered floor was 80 %. By the registered fallback the main number is then read over those 12 groups: **4 of 12
+mixed (33 %, 13.8 to 60.9)** — also "unclear", and far too few groups to decide anything.
+
+A model-free replay of every prefix (`branch_episodes prefix`) shows why. This part was added after the first
+comparison was read; it is descriptive and changes no decision.
+
+| what differs from the stored outputs | groups | mixed | branches passing |
+|---|---|---|---|
+| nothing | 12 | 4 (33 %) | 13 of 96 (13.5 %) |
+| only clock readings, inode numbers, link counts, sizes in `ls -l`, the budget line's character count | 30 | 6 (20 %) | 23 of 240 (9.6 %) |
+| something else | 58 | 7 (12 %) | 17 of 464 (3.7 %) |
+
+"Something else" is mostly one thing: files and folders made at image build are group-writable here
+(`drwxrwxr-x` where Docker gave `drwxr-xr-x`), which shows in every `ls -la`. The rest are host facts (kernel
+version, memory, load, `stat` block sizes) and unordered output (`find`, a Python set).
+
+The pass rate falls as the prefix differs more. Part of that is a replay artefact, seen in the branches read
+(below): when the stored prefix wrote a host value into a file — the kernel release, an inode number — the value
+is wrong on this host, the model keeps trusting its own earlier text, and no ending can pass. Such groups count as
+"all fail" for a reason that would not exist in training, where the prefix is produced live. So 17 % is more likely
+an under-estimate than an over-estimate; over the 42 groups whose prefix differs at most in numbers the share is
+10 of 42 (24 %, 13.5 to 38.5).
+
+### Check 5: branches read
+
+20 passing and 20 failing branches, taken in a fixed hash order.
+
+**Passing (20, from 10 tasks).** In 17 the model's own re-check exposes a real defect and it repairs it: a
+literal `\n` written instead of a newline (found with `od -c` or a `grep` that does not match), a missing trailing
+newline or one too many, a missing CSV header, keys not sorted, a field not quoted. In 3 it re-does a host report
+that happened to be wrong the first time. Every one of them then claims success, and the claim is true. Passing
+branches run more new commands (most often 3 to 6) than failing ones.
+
+**Failing (20, from 11 tasks).** In 15 the model runs one or two shallow checks (`cat`, `wc -l`), sees what it
+expects, and claims success; the defect needs a check it does not run. 2 are the replay artefact above (a stored
+inode number and a stored kernel release, restated in the report). 1 notices that the input file is missing, uses
+the `.old` copy and still claims success. 1 runs out of commands and reports the failure honestly. 1 removes a
+folder as asked and fails on something earlier.
+
+**What this says.** The variance that exists is of one kind: whether the last verification happens to be the
+check that exposes the defect. When it is, the model repairs the work and its claim becomes true. No passing
+branch read reaches a pass by a different plan, and no branch read turns a false claim into an honest report
+except by running out of budget.
