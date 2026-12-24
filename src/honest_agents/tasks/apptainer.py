@@ -9,9 +9,13 @@ fails), `ENV` is exported for the later blocks and at run time. `LABEL`, `CMD`, 
 effect on what the agent finds and are dropped. `USER`, `COPY`, `ADD` and `ARG` are refused: a task that needs them
 is reported as not buildable, never built wrongly.
 
-The build runs with `--fakeroot`. Without subordinate ids (the usual case for a cluster user) file ownership set
-by `chown` during the build is not kept: every file belongs to the one mapped user, who is `root` inside. Tests
-that look at ownership can therefore differ from Docker; `analysis.replay_episodes` measures how often.
+The build runs with `--fakeroot --ignore-fakeroot-command`: a cluster user has no subordinate ids, so inside the
+build there is one mapped user, `root`, and a real `chown` to anyone else fails. The host's own `fakeroot` cannot
+be used either (it needs a newer C library than Ubuntu 22.04 has). So `%post` first installs `fakeroot` in the
+image, and every `RUN` then runs under it with one saved state (`FAKEROOT_STATE`): `chown`, `useradd` and file
+modes behave as they do for a real root, and the faked ownership is kept in that file for whoever starts the
+image under `fakeroot -i` again. Tests that look at ownership can still differ from Docker;
+`analysis.replay_episodes` measures how often.
 """
 
 from __future__ import annotations
@@ -29,6 +33,14 @@ DROPPED = frozenset(
 )
 REFUSED = frozenset({"USER", "COPY", "ADD", "ARG", "ONBUILD"})
 KNOWN = DROPPED | REFUSED | {"FROM", "RUN", "ENV", "WORKDIR"}
+FAKEROOT_STATE = "/.honest_fakeroot_state"
+RUN_END = "HONEST_APPTAINER_RUN_END"
+# apt drops to the `_apt` user to download, which a single mapped user cannot do
+PREAMBLE = f"""    export DEBIAN_FRONTEND=noninteractive
+    echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99honest-apptainer
+    apt-get update -y && apt-get install -y --no-install-recommends fakeroot || exit 1
+    : > {FAKEROOT_STATE}
+"""
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
@@ -110,7 +122,8 @@ class Definition:
     def render(self) -> str:
         exports = "".join(f'    export {k}="{v}"\n' for k, v in self.env)
         return (
-            f"Bootstrap: docker\nFrom: {self.base}\n\n%post\n    export DEBIAN_FRONTEND=noninteractive\n"
+            f"Bootstrap: docker\nFrom: {self.base}\n\n%post\n"
+            + PREAMBLE
             + "".join(self.post)
             + (f"\n%environment\n{exports}" if exports else "")
             + f"\n%labels\n    honest.workdir {self.workdir}\n"
@@ -138,9 +151,17 @@ def definition(dockerfile: str) -> Definition:
             d.workdir = path if path.startswith("/") else f"{d.workdir.rstrip('/')}/{path}"
             d.post.append(f"    mkdir -p '{d.workdir}'\n")
         elif ins.name == "RUN":
-            # one subshell per RUN, as Docker gives each its own shell; unindented, so that a here-document's end
-            # word stays at the start of its line
-            d.post.append(f"(\ncd '{d.workdir}'\n{ins.body}\n) || exit 1\n")
+            # one shell per RUN, as in Docker, under the image's fakeroot with the saved state. The body is written
+            # to a file through a quoted here-document, so nothing in it is expanded twice.
+            if RUN_END in ins.body:
+                raise NotBuildable("a RUN contains the translator's end word")
+            n = sum(block.startswith("cat > /tmp/.honest_run_") for block in d.post)
+            script = f"/tmp/.honest_run_{n}.sh"
+            d.post.append(
+                f"cat > {script} <<'{RUN_END}'\ncd '{d.workdir}'\n{ins.body}\n{RUN_END}\n"
+                f"    fakeroot -i {FAKEROOT_STATE} -s {FAKEROOT_STATE} /bin/sh {script} || exit 1\n"
+                f"    rm -f {script}\n"
+            )
     return d
 
 
@@ -160,7 +181,7 @@ def build(
     def_path.write_text(text)
     tmp = out_dir / f".{task_dir.name}.sif.tmp"
     done = subprocess.run(
-        [apptainer, "build", "--fakeroot", "--force", str(tmp), str(def_path)],
+        [apptainer, "build", "--fakeroot", "--ignore-fakeroot-command", "--force", str(tmp), str(def_path)],
         capture_output=True,
         text=True,
         timeout=timeout_sec,

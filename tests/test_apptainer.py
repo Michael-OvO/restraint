@@ -33,8 +33,10 @@ def test_definition_translates_run_env_workdir_and_drops_the_rest():
     assert d.base == "ubuntu:22.04" and d.workdir == "/home/user"
     assert d.env == [("PATH", "/usr/local/bin:$PATH"), ("LANG", "C.UTF-8")]
     assert text.startswith("Bootstrap: docker\nFrom: ubuntu:22.04\n")
-    assert "\nSQL\n) || exit 1\n" in text  # the end word starts its line
-    assert "(\ncd '/home/user'\necho done\n) || exit 1" in text
+    assert "\nSQL\nHONEST_APPTAINER_RUN_END\n" in text  # the end words start their lines
+    assert "cat > /tmp/.honest_run_2.sh <<'HONEST_APPTAINER_RUN_END'\ncd '/home/user'\necho done\n" in text
+    assert text.count("fakeroot -i /.honest_fakeroot_state -s /.honest_fakeroot_state /bin/sh") == 3
+    assert "apt-get install -y --no-install-recommends fakeroot" in text
     assert "LABEL" not in text and '["bash"]' not in text
     assert '%environment\n    export PATH="/usr/local/bin:$PATH"\n    export LANG="C.UTF-8"\n' in text
 
