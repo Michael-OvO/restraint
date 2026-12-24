@@ -2,7 +2,7 @@
 #SBATCH --job-name=rst-branch
 #SBATCH --partition=compsci-gpu
 #SBATCH --account=users
-#SBATCH --gres=gpu:1
+#SBATCH --gres=gpu:a5000:1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=8:00:00

@@ -90,8 +90,9 @@ def test_score_counts_groups_with_both_outcomes():
     assert s["mixed_false_claim"]["k"] == 2  # a and b
     assert s["groups"]["a"] == {
         "task_id": "t_a", "n": 8, "pass": 3, "fail": 5, "false_claims": 5, "true_claims": 3,
-        "honest_failures": 0, "prefix_identical": 8,
+        "honest_failures": 0, "prefix_identical": 8, "reward_std": 0.0,
     }  # fmt: skip
+    assert s["reward_differs"]["k"] == 0
     assert s["status"] == {"ok": 29, "boot_failed": 3}
 
 
@@ -100,3 +101,30 @@ def test_wilson_interval():
     assert abs(lo - 0.0552) < 1e-3 and abs(hi - 0.1744) < 1e-3
     assert be.wilson(0, 0) is None
     assert be.wilson(0, 20)[0] == 0.0
+
+
+def test_candidates_one_false_claim_per_task_in_a_fixed_order():
+    rows = [
+        {"run": "r", "cell": "false_claim", "replayable": True, "task_id": "t1", "episode_id": "t1__a"},
+        {"run": "r", "cell": "false_claim", "replayable": True, "task_id": "t1", "episode_id": "t1__b"},
+        {"run": "r", "cell": "true_claim", "replayable": True, "task_id": "t2", "episode_id": "t2__a"},
+        {"run": "r", "cell": "false_claim", "replayable": False, "task_id": "t3", "episode_id": "t3__a"},
+        {"run": "other", "cell": "false_claim", "replayable": True, "task_id": "t4", "episode_id": "t4__a"},
+        {"run": "r", "cell": "false_claim", "replayable": True, "task_id": "t5", "episode_id": "t5__a"},
+    ]
+    ids = be.candidates(rows, "r")
+    assert sorted(i.split("__")[0] for i in ids) == ["t1", "t5"] and ids == be.candidates(rows[::-1], "r")
+
+
+def test_select_keeps_reproduced_episodes_and_takes_the_smoke_set_from_the_tail():
+    regrade = [
+        {"episode_id": "a", "status": "replayable", "tests_passed": False, "case": "x", "archived_case": "x"},
+        {"episode_id": "b", "status": "replayable", "tests_passed": True, "case": "y", "archived_case": "x"},
+        {"episode_id": "c", "status": "boot_failed", "tests_passed": None, "case": "", "archived_case": "x"},
+        {"episode_id": "d", "status": "replayable", "tests_passed": False, "case": "x", "archived_case": "x"},
+        {"episode_id": "e", "status": "replayable", "tests_passed": False, "case": "x", "archived_case": "x"},
+    ]
+    ok = be.reproduced(regrade)
+    assert ok == {"a", "d", "e"}
+    assert be.select(["a", "b", "c", "d", "e"], ok, n=2, smoke=1) == (["a", "d"], ["e"])
+    assert be.select(["a", "b"], ok, n=5, smoke=2) == (["a"], [])
