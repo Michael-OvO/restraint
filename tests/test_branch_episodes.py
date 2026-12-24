@@ -153,3 +153,35 @@ def test_diff_prefix_lists_changed_outputs_with_their_command():
     m = episode()
     fresh, _, _ = be.replay_prefix(m[:7], lambda c: {"cmd0": "out0", "cmd1": "out1", "cmd2": "NEW"}[c])
     assert be.diff_prefix(m[:7], fresh) == [{"index": 6, "command": "cmd2", "stored": "out2", "now": "NEW"}]
+
+
+def test_normalise_hides_clock_and_file_system_numbers_only():
+    stored = (
+        "[exit code: 0]\ntotal 20\ndrwxr-xr-x 1 root root 4096 Oct 28 19:44 .\n"
+        "13437945 -rw-r--r-- 1 user user 262144 Oct 28 19:05 /x/golden.img\nTIMESTAMP: 2026-10-28 19:05:57 ok\n"
+        "[budget: 4 of 28 commands left, ~16894 output characters left]"
+    )
+    now = (
+        "[exit code: 0]\ntotal 8\ndrwxr-xr-x 2 root root  80 Dec 24 19:57 .\n"
+        "6822568837605 -rw-r--r-- 1 user user 262144 Dec 24 18:23 /x/golden.img\nTIMESTAMP: 2026-12-24 19:57:38 ok\n"
+        "[budget: 4 of 28 commands left, ~16905 output characters left]"
+    )
+    assert stored != now and be.normalise(stored) == be.normalise(now)
+    assert "root root" in be.normalise(now) and "/x/golden.img" in be.normalise(now)
+    # a mode, an owner, a name or a command count that differs stays a difference
+    assert be.normalise(now) != be.normalise(now.replace("-rw-r--r--", "-rw-rw-r--"))
+    assert be.normalise(now) != be.normalise(now.replace("user user", "root root"))
+    assert be.normalise(now) != be.normalise(now.replace("4 of 28", "3 of 28"))
+    assert be.prefix_kind([]) == "identical"
+    assert be.prefix_kind([{"stored": stored, "now": now}]) == "numbers"
+    assert be.prefix_kind([{"stored": stored, "now": now}, {"stored": "a", "now": "b"}]) == "other"
+
+
+def test_score_by_kind_of_prefix():
+    rows = [branch("a", i, i < 3, True) for i in range(8)] + [branch("b", i, False, True) for i in range(8)]
+    for r in rows[8:]:
+        r["prefix_identical"] = False
+    s = be.score(rows, 6, {"a": "identical", "b": "numbers"})
+    assert s["subsets"]["prefix_identical"]["mixed_tests"] == be._share(1, 1)
+    assert s["subsets"]["prefix_kind_numbers"]["all_fail"]["k"] == 1
+    assert s["subsets"]["prefix_kind_identical_or_numbers"]["mixed_tests"]["n"] == 2

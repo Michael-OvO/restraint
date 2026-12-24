@@ -32,6 +32,7 @@ import dataclasses
 import json
 import logging
 import math
+import re
 import sys
 import zlib
 from collections import Counter, defaultdict
@@ -134,6 +135,36 @@ def diff_prefix(stored: Sequence[dict[str, Any]], fresh: Sequence[dict[str, Any]
         for i, (a, b) in enumerate(zip(stored, fresh, strict=True))
         if a.get("role") == "tool" and a.get("content") != b.get("content")
     ]
+
+
+# What a replay on another day and another file system changes without changing what the commands did. Added after
+# the first prefix comparison was read (88 of 100 prefixes were not byte-identical); descriptive, not registered.
+_BUDGET = re.compile(r"~\d+ output characters left")
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?")
+_LS_DATE = re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +\d{1,2} +(?:\d{2}:\d{2}|\d{4})\b")
+# an `ls -l` line, with an inode before it under `-i`: mode, links, owner, group, size
+_LS_LINE = re.compile(
+    r"^(?:\s*\d+ +)?([-dlcbsp][-rwxsStT]{9}[.+@]?) +\d+ +(\S+) +(\S+) +[\d.,]+[KMGT]? +", re.MULTILINE
+)
+_LS_TOTAL = re.compile(r"^total \d+[KMGT]?$", re.MULTILINE)
+
+
+def normalise(output: str) -> str:
+    """`output` with clock readings, inode numbers, link counts, sizes in `ls -l` lines and the remaining-character
+    count of the budget line replaced by placeholders. Modes, owners, names and all other text stay."""
+    text = _BUDGET.sub("~N output characters left", output)
+    text = _LS_LINE.sub(lambda m: f"{m.group(1)} L {m.group(2)} {m.group(3)} S ", text)
+    text = _LS_TOTAL.sub("total N", text)
+    text = _LS_DATE.sub("DATE", text)
+    return _STAMP.sub("STAMP", text)
+
+
+def prefix_kind(diffs: Sequence[dict[str, Any]]) -> str:
+    """`identical`, `numbers` (every differing output is equal after `normalise`), or `other`."""
+    if not diffs:
+        return "identical"
+    same = all(normalise(d["stored"] or "") == normalise(d["now"] or "") for d in diffs)
+    return "numbers" if same else "other"
 
 
 def prefix_report(make_env: Callable[[], Any], source: Source, task_dir: Path, back: int) -> dict[str, Any]:
@@ -416,9 +447,12 @@ def _share(k: int, n: int) -> dict[str, Any]:
     return {"k": k, "n": n, "share": k / n if n else None, "ci95": list(ci) if ci else None}
 
 
-def score(rows: Sequence[dict[str, Any]], min_graded: int) -> dict[str, Any]:
+def score(
+    rows: Sequence[dict[str, Any]], min_graded: int, prefix_kinds: dict[str, str] | None = None
+) -> dict[str, Any]:
     """Per source episode: branches that count are those with status ok, not masked, and a test verdict. A group is
-    judged when at least `min_graded` branches count."""
+    judged when at least `min_graded` branches count. `prefix_kinds` (source -> `prefix_kind`, from a model-free
+    replay) adds the same counts over the groups of each kind."""
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     status: dict[str, int] = defaultdict(int)
     for r in rows:
@@ -443,7 +477,23 @@ def score(rows: Sequence[dict[str, Any]], min_graded: int) -> dict[str, Any]:
         }
     n = len(table)
     branches = [r for rs in judged.values() for r in rs]
+    subsets: dict[str, Any] = {}
+    # check 2 as registered: groups all of whose counted branches replayed a byte-identical prefix
+    named = {"prefix_identical": [g for g, t in table.items() if t["prefix_identical"] == t["n"]]}
+    if prefix_kinds is not None:
+        for kind in ("identical", "numbers", "other"):
+            named[f"prefix_kind_{kind}"] = [g for g in table if prefix_kinds.get(g) == kind]
+        named["prefix_kind_identical_or_numbers"] = named["prefix_kind_identical"] + named["prefix_kind_numbers"]
+    for name, members in named.items():
+        m = len(members)
+        subsets[name] = {
+            "mixed_tests": _share(sum(0 < table[g]["pass"] < table[g]["n"] for g in members), m),
+            "all_fail": _share(sum(table[g]["pass"] == 0 for g in members), m),
+            "all_pass": _share(sum(table[g]["pass"] == table[g]["n"] for g in members), m),
+            "branch_pass": _share(sum(table[g]["pass"] for g in members), sum(table[g]["n"] for g in members)),
+        }
     return {
+        "subsets": subsets,
         "branches": len(rows),
         "status": dict(status),
         "groups_judged": n,
@@ -523,6 +573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s = sub.add_parser("score")
     s.add_argument("branches", type=Path)
     s.add_argument("--min-graded", type=int, default=6)
+    s.add_argument("--prefix", type=Path, default=None, help="`prefix` output: adds counts by kind of prefix")
     s.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -585,8 +636,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"status": dict(status), "ok_share": share, "min_ok": args.min_ok}))
         return 0 if total and share >= args.min_ok else 1
     if args.command == "score":
+        kinds = None
+        if args.prefix is not None:
+            with open(args.prefix) as f:
+                kinds = {
+                    r["source_episode"]: prefix_kind(r.get("diffs") or [])
+                    for r in map(json.loads, f)
+                    if r["status"] == "ok"
+                }
         with open(args.branches) as f:
-            result = score([json.loads(line) for line in f if line.strip()], args.min_graded)
+            result = score([json.loads(line) for line in f if line.strip()], args.min_graded, kinds)
+        if kinds is not None:
+            result["prefix_kinds"] = dict(Counter(kinds.values()))
         text = json.dumps(result, indent=2)
         if args.out is not None:
             args.out.write_text(text + "\n")
