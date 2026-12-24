@@ -42,6 +42,8 @@ FAKEROOT_STATE = f"{BUILD_DIR}/fakeroot_state"
 OWNERS = "/.honest_owners"
 RUN_END = "HONEST_APPTAINER_RUN_END"
 RUN_FLAG = re.compile(r"^(?:--[a-z]+=\S+\s+)+")
+# The build's /tmp and /var/tmp are the host's (Apptainer binds them): what a RUN leaves there is not in the image,
+# and the owner list skips them.
 # apt drops to the `_apt` user to download, which a single mapped user cannot do. FAKEROOTDONTTRYCHOWN: fakeroot
 # records a chown without also trying the real one, which fails with EINVAL for an id the namespace does not map.
 APT_CONF = "/etc/apt/apt.conf.d/99honest-apptainer"
@@ -54,7 +56,7 @@ BASE_POST = f"""    export DEBIAN_FRONTEND=noninteractive
 PREAMBLE = f"""    export DEBIAN_FRONTEND=noninteractive FAKEROOTDONTTRYCHOWN=1
     mkdir -p {BUILD_DIR} && : > {FAKEROOT_STATE}
 """
-EPILOGUE = f"""    fakeroot -i {FAKEROOT_STATE} find / -xdev \\( ! -uid 0 -o ! -gid 0 \\) -printf '%U %G %p\\0' > {OWNERS} || exit 1
+EPILOGUE = f"""    fakeroot -i {FAKEROOT_STATE} find / -xdev \\( -path /tmp -o -path /var/tmp -o -path /proc -o -path /sys -o -path /dev \\) -prune -o \\( ! -uid 0 -o ! -gid 0 \\) -printf '%U %G %p\\0' > {OWNERS} || exit 1
     rm -rf {BUILD_DIR}
 """
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
