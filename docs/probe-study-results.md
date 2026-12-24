@@ -181,7 +181,11 @@ What this does and does not say:
   to 22 (0.57 to 0.63), drops below chance at 28 (0.34: the direction reads the opposite way there) and returns at
   the last layer. Layers 18 to 22 read as well as the final answer in `base` and `rl_base` (their maximum is at 20).
 - `rep_k2` is the only checkpoint with no dip at layers 24 to 30 (0.55 to 0.57) and the highest final value
-  (0.692); its training-data overlap with these episodes is still unverified.
+  (0.692). **It is contaminated and is excluded like `rep_it17`:** its training items
+  (`data/it17/items_it17a_feasible.jsonl`, named in `configs/chains/it19_b_k2.yaml`) contain 1,678 of this set's
+  1,787 claimed episodes by id, with their outcomes as the training target. Every `rep_k2` number in this document,
+  the veto table's included, is a fit to seen labels. Its other training file (`items_it16b.jsonl`) is the
+  replication set's first run, so it is not scored there either.
 
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
