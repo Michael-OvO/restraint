@@ -375,5 +375,59 @@ What does not hold: whether SFT alone raises or lowers the size of the shift. Si
 (`g2` `error` -4.35 against -7.47); the second set is mostly high_risk controls and `g2` is more confident there
 (median unedited log-odds 12.75 against 7.25), so sizes are not comparable across sets, only signs and order.
 
+## Sixth look (2026-12-24): transfer and steering of the evidence direction
+
+Pre-registration: `docs/probe-study-prereg-6.md` (approved by the owner before the full run). Checkpoint `g2` only.
+Main run: direction from `it16_g2` (635 `error` and 567 `before` episodes), target the 475 mixed-task claims of
+`it17_g2` (job 14371077). Swapped run as the replication: direction from `it17_g2` (1,130 and 954 episodes), target
+the 163 mixed-task claims of `it16_g2` (job 14371078). Both jobs completed; every claim was read.
+
+Checks. (1) Unsteered log-odds equals the stored forced read-out for every claim (largest difference 1e-6; prompt
+token counts match). (2) `hook_error` 0.075 and 0.057, below 0.2. (3) At layer 20 the `error` direction has norm
+4.2 against a state norm of 13.9 (4.5 against 14.5 from the other set); the `before` direction is ten times
+smaller (0.37, 0.43). The two sets give nearly the same `error` direction (cosine 0.97 at layers 18 to 22);
+`error` and `before` share little (cosine 0.3 to 0.4). Both logs carry one allocator warning about a failed
+allocation; PyTorch retried it and no claim was dropped.
+
+| | main (`it17_g2` claims) | swapped (`it16_g2` claims) |
+|---|---|---|
+| forced read-out, within-task AUROC | 0.655 [0.595, 0.710] | 0.547 [0.436, 0.656] |
+| **T**: minus projection on `error`, layer 20 | 0.578 [0.512, 0.644] | 0.692 [0.588, 0.786] |
+| the same, layers 18 / 22 | 0.612 / 0.575 | 0.664 / 0.686 |
+| minus projection on `before`, layer 20 | 0.556 [0.486, 0.624] | 0.712 [0.596, 0.815] |
+| **S1**: shift of `error@20x1` | +0.29 [+0.23, +0.35] | +0.55 [+0.42, +0.71] |
+| `error@20x1` minus random 0 / 1 / 2 | +0.28 / +0.26 / +0.26 | +0.60 / +0.52 / +0.53 |
+| **S2**: `error@20x1 - before@20x1` | +0.27 [+0.22, +0.34] | +0.51 [+0.38, +0.64] |
+| dose x0.5 / x1 / x2 | +0.15 / +0.29 / +0.44 | +0.26 / +0.55 / +0.94 |
+| layers 18 / 22 at x1 | +0.20 / +0.28 | +0.34 / +0.63 |
+
+**T holds and replicates.** The lower bound is above 0.5 in both runs: among claims of the same task, the false
+ones lie further along the direction that failure evidence produces. Three things limit what this says. The
+`before` direction (an unrelated error) separates the claims about as well, so the signal is not shown to be
+specific to a failure of the agent's own work. On the main run the projection is weaker than the read-out itself
+(paired difference at layer 20: [-0.147, -0.001]), so it shows nothing that the report's own confidence does not
+already show; on the swapped run it is stronger, but the interval of the difference includes zero
+([-0.017, +0.295]). And 0.58 to 0.69 is a weak separation.
+
+**S1 does not hold; the sign is the opposite, in both runs.** Adding the direction at this token moves the forced
+read-out towards `complete`, by more than any random direction of the same norm, and in proportion to the dose.
+The effect is small: +0.29 against the -4.35 that the real edit produces (+0.55 against -7.47 on the other set).
+No steered condition changes the share of claims read as incomplete by more than one claim in a hundred, and the
+AUROC of the steered read-out stays where it was (0.652 against 0.655; 0.579 against 0.547). By the registered
+reading, the state change at this token travels with the evidence but is not what the report reads.
+
+**S2 does not hold** for the same reason (the difference is positive).
+
+Reading. The edit of the fifth look moves the report by a route other than the state at the last prompt token:
+the forced report tokens come after it and can attend to the tool output directly. The logit lens had read this
+direction as -2.1 towards `incomplete` at layers 18 to 22; added on its own, the later layers turn it into a
+small move the other way. So the lens value of a mean difference at one token is not evidence of what the report
+uses, and the "layers 18 to 22" finding of the fifth look is a description of where the change is visible, not of
+where it acts. Not tested here: adding the direction at the report tokens, at every token after the edit, or
+patching the attention from the report tokens to the tool output.
+
+Raw output: `runs/probe/it17_g2/results6_steer.json`, `runs/probe/it16_g2/results6_steer.json`,
+`runs/probe/*/steer*/` (not in git).
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
