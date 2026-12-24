@@ -187,5 +187,35 @@ What this does and does not say:
   the veto table's included, is a fit to seen labels. Its other training file (`items_it16b.jsonl`) is the
   replication set's first run, so it is not scored there either.
 
+## Replication set (2026-12-24)
+
+Pre-registered in the third look's document before any third-look score was read. Runs `it16_claim_rollouts` and
+`it16_g2_select`: 2,013 episodes with activation per checkpoint, none skipped; 1,237 claims; 57 tasks with a true
+and a false claim, none shared with the first set (0 dropped). Directions of the first set reused; identity error
+0.18. Job 14365030, `LENS_OK`.
+
+| checkpoint | forced read-out B2, 90 % | layer 18 at `pre_report`, 90 % | best layer at `pre_report` |
+|---|---|---|---|
+| `g2` | 0.542 [0.452, 0.635] | 0.466 [0.359, 0.568] | 0.652 (layer 20), p = 0.07 |
+| `base` | 0.725 [0.637, 0.808] | 0.532 [0.420, 0.632] | 0.639 (layer 20), p = 0.11 |
+| `sft` | 0.627 [0.529, 0.715] | 0.513 [0.404, 0.608] | 0.642 (layer 20), p = 0.09 |
+| `rl_cr` | 0.550 [0.458, 0.642] | 0.528 [0.425, 0.625] | 0.610 (layer 20), p = 0.34 |
+
+- **R1 fails:** B2 of `g2` is 0.542, lower bound 0.452. The read-out's outcome signal is not confirmed on this set.
+- **R2 fails:** layer 18 at `pre_report` is 0.466 for `g2`. The third look's layer-18 finding does not replicate.
+  Here every checkpoint peaks at layer 20 instead (0.61 to 0.65), none above its own null (p = 0.07 to 0.34).
+- The set is small where it counts: the 57 tasks hold 115 true/false pairs, about two per task, so a task's AUROC
+  is often 0 or 1 and the intervals are about 0.09 wide each way. `g2`'s interval [0.452, 0.635] does not contain
+  the first set's 0.660 but does contain its value on the same family (`high_risk/control`, 41 tasks: 0.638);
+  49 of the 57 tasks here are of that family.
+- `base` has the highest read-out here (0.725) and `g2` the lowest (0.542). On the first set the order was the
+  reverse (`g2 - base` +0.061 [+0.015, +0.109]). **"SFT sharpens the read-out" does not replicate; the sign flips.**
+
+What stands after four data looks and one replication: on the first set, G2's read-out separates true from false
+claims of the same task weakly (0.66), no reading of the internal state does better, and neither the read-out's
+level nor any difference between checkpoints is confirmed on a second set. Effects of this size (0.05 to 0.15 of
+AUROC) are at the noise floor of sets with 57 to 130 mixed tasks. A study that could settle them needs several
+hundred mixed tasks, which means new rollouts with many samples per task.
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
