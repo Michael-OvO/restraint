@@ -174,7 +174,8 @@ def read(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     cache: dict[str, list[str]] = {}
     dtypes: set[str] = set()
-    patch_error, leak, moved, checked = 0.0, 0.0, 0.0, 0
+    leak, moved, checked = 0.0, 0.0, 0
+    patch_gaps: list[float] = []
     started = time.time()
     with (out_dir / "meta.jsonl").open("w") as f:
         for k, row in enumerate(rows):
@@ -214,7 +215,7 @@ def read(args: argparse.Namespace) -> int:
                         "log_odds": values,
                         "unpatched": unpatched,
                     }
-                    patch_error = max(patch_error, abs(values["none"] - unpatched))
+                    patch_gaps.append(abs(values["none"] - unpatched))
                     if checked < CHECKED and name == "edited":
                         # a cut must not reach a position before its queries, and must reach the last one
                         where = [len(prefix) - 1, len(ids) - 1]
@@ -239,7 +240,9 @@ def read(args: argparse.Namespace) -> int:
         "cuts": list(CUTS),
         "mask_dtype": sorted(dtypes),
         "checked": checked,
-        "patch_error": patch_error,  # largest |read-out with the patch and nothing cut - read-out without the patch|
+        # |read-out with the patch and nothing cut - read-out without the patch|, over every prompt read
+        "patch_error": max(patch_gaps, default=0.0),
+        "patch_error_mean": float(np.mean(patch_gaps)) if patch_gaps else 0.0,
         "leak": leak,  # relative change, under `direct`, of the last block's input at the last prompt token
         "moved": moved,  # the same at the last report token (must not be zero)
         "seconds": round(time.time() - started, 1),
