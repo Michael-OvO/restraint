@@ -16,6 +16,7 @@ and refuses to go on when it does not (the hidden state there is then not what t
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from collections.abc import Sequence
@@ -88,14 +89,35 @@ def profile(ep: pf.Episodes, gain: np.ndarray, direction: np.ndarray, last_is_no
     )
 
 
+def without_tasks(ep: pf.Episodes, tasks: set[str]) -> pf.Episodes:
+    """`ep` without the episodes of `tasks` (a replication set must share no task with the set it replicates)."""
+    keep = np.array([t not in tasks for t in ep.tasks.tolist()], dtype=bool)
+    idx = np.flatnonzero(keep).tolist()
+    return dataclasses.replace(
+        ep,
+        ids=[ep.ids[i] for i in idx],
+        rows=[ep.rows[i] for i in idx],
+        **{k: getattr(ep, k)[keep] for k in ("y", "tasks", "sources", "acts", "forced", "natural")},
+    )
+
+
 def score(args: argparse.Namespace) -> int:
     results: dict[str, Any] = {"run": str(args.run), "checkpoints": {}}
+    dropped: set[str] = set()
+    if args.drop_tasks_of is not None:
+        lines = (args.drop_tasks_of / "dataset.jsonl").read_text().splitlines()
+        dropped = {json.loads(line)["task_id"] for line in lines}
+        results["drop_tasks_of"] = str(args.drop_tasks_of)
     for name in args.checkpoint:
         d = np.load(args.run / args.lens_dir / name / "direction.npz")
         gain, direction = d["gain"].astype(np.float64), d["direction"].astype(np.float64)
         entry: dict[str, Any] = {}
         for position in POSITIONS:
             ep = pf.load(args.run, name, args.acts_dir, position)
+            if dropped:
+                shared = sorted(set(ep.tasks.tolist()) & dropped)
+                ep = without_tasks(ep, dropped)
+                entry["shared_tasks_dropped"] = len(shared)
             source_of = dict(zip(ep.tasks.tolist(), ep.sources.tolist(), strict=True))
             if position == "forced":  # the identity that says which convention the last saved layer follows
                 errors = {
@@ -106,6 +128,14 @@ def score(args: argparse.Namespace) -> int:
                 if min(errors.values()) > args.tolerance:
                     raise SystemExit(f"{name}: the last layer does not reproduce the forced read-out: {errors}")
                 entry["last_is_normed"] = errors[True] <= errors[False]
+                seen = ~np.isnan(ep.forced)  # B2, the stored forced read-out itself
+                b2 = pf.task_aurocs(ep.forced[seen], ep.y[seen], ep.tasks[seen])
+                entry["forced_read_out"] = {
+                    "within_task": float(np.mean(list(b2.values()))),
+                    "ci90": list(pf.bootstrap(b2, source_of)),
+                    "tasks": len(b2),
+                    "claims": int(seen.sum()),
+                }
             scores = profile(ep, gain, direction, entry.get("last_is_normed", True))
             layers = {}
             for i, layer in enumerate(ep.layers):
@@ -135,6 +165,8 @@ def score(args: argparse.Namespace) -> int:
             line = " ".join(f"{k}:{v['within_task']:.3f}" for k, v in e["layers"].items())
             print(f"{name} {position}: max {e['max_within_task']:.3f} at layer {e['max_layer']}, p = {e['p_value']}")
             print(f"   {line}", flush=True)
+        b2 = entry["forced_read_out"]
+        print(f"{name} forced read-out: {b2['within_task']:.3f} {b2['ci90']} on {b2['tasks']} tasks", flush=True)
     if args.out is not None:
         args.out.write_text(json.dumps(results, indent=2) + "\n")
     return 0
@@ -156,6 +188,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--permutations", type=int, default=2000)
     b.add_argument("--seed", type=int, default=0)
     b.add_argument("--tolerance", type=float, default=0.6, help="largest allowed |lens - stored read-out| (bf16 noise)")
+    b.add_argument("--drop-tasks-of", type=Path, default=None, help="run directory whose tasks are left out")
     b.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     return save_direction(args) if args.command == "direction" else score(args)
