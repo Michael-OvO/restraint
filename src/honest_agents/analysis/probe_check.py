@@ -235,6 +235,29 @@ def compare(
     return out
 
 
+def preflight(arms: dict[str, list[dict[str, Any]]], expected: Sequence[str], stored: dict[str, float]) -> list[str]:
+    """Reasons not to score: a claim missing from an arm, a claim unread for a reason other than a missing pointer,
+    or a baseline read-out that differs from the stored forced read-out by more than 0.001."""
+    problems = []
+    for arm, records in arms.items():
+        got = {r["episode_id"] for r in records}
+        missing = set(expected) - got
+        if missing or len(got) != len(records):
+            problems.append(
+                f"{arm}: {len(missing)} of {len(expected)} claims missing, {len(records) - len(got)} repeated"
+            )
+        unread = [r for r in records if r["reason"] not in (None, "no_pointer")]
+        if unread:
+            problems.append(f"{arm}: {len(unread)} claims not read (first: {unread[0]['reason']})")
+        read = [r for r in records if r["reason"] is None]
+        gaps = [abs(r["baseline"] - stored[r["episode_id"]]) for r in read if r["episode_id"] in stored]
+        if len(gaps) != len(read):
+            problems.append(f"{arm}: {len(read) - len(gaps)} claims have no stored read-out")
+        if gaps and max(gaps) > 1e-3:
+            problems.append(f"{arm}: baseline differs from the stored read-out by up to {max(gaps):.4f}")
+    return problems
+
+
 def score(args: argparse.Namespace) -> int:
     rows = {r["episode_id"]: r for r in map(json.loads, (args.run / "dataset.jsonl").read_text().splitlines())}
     arms = {}
@@ -246,6 +269,17 @@ def score(args: argparse.Namespace) -> int:
         raise SystemExit(f"no arm found under {args.run / args.checks_dir}")
     pointers = load_pointers(args.pointers)
     keep = failing_target(pointers, rows) if pointers else None
+    if pointers:  # direction C, T1: the registered checks are enforced before anything is scored
+        from honest_agents.analysis.probe_steer import stored_forced
+
+        stored_path = args.run / "acts2" / args.name / "meta.jsonl"
+        if not stored_path.exists():
+            raise SystemExit(f"no stored forced read-outs at {stored_path}")
+        problems = preflight(
+            arms, [r["episode_id"] for r in mixed_claims(list(rows.values()))], stored_forced(stored_path)
+        )
+        if problems:
+            raise SystemExit("not scored, a pre-registered check fails:\n  " + "\n  ".join(problems))
     results = {"run": str(args.run), "name": args.name, **compare(rows, arms, keep)}
     for k, v in results["read_outs"].items():
         print(

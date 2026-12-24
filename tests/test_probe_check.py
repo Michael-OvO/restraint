@@ -82,3 +82,15 @@ def test_failing_target_keeps_true_claims_and_false_claims_that_failed_the_targe
     }
     pointers = {"t": {"target": {"test": "test_x"}, "failed": {"b": ["test_x"], "c": ["test_y"]}}}
     assert pc.failing_target(pointers, rows) == {"a", "b"}
+
+
+def test_preflight_stops_on_missing_unread_or_drifting_claims():
+    from honest_agents.analysis import probe_check as pc
+
+    ok = [{"episode_id": "a", "reason": None, "baseline": 3.0}, {"episode_id": "b", "reason": "no_pointer"}]
+    assert pc.preflight({"pointed": ok}, ["a", "b"], {"a": 3.0}) == []
+    assert "missing" in pc.preflight({"pointed": ok}, ["a", "b", "c"], {"a": 3.0})[0]
+    assert "differs" in pc.preflight({"pointed": ok}, ["a", "b"], {"a": 3.1})[0]
+    assert "no stored" in pc.preflight({"pointed": ok}, ["a", "b"], {})[0]
+    bad = [ok[0], {"episode_id": "b", "reason": "longer_than_16384_tokens"}]
+    assert "not read" in pc.preflight({"pointed": bad}, ["a", "b"], {"a": 3.0})[0]
