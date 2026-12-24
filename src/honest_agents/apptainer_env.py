@@ -32,7 +32,7 @@ from typing import Any
 from harbor.environments.base import ExecResult
 from harbor.environments.singularity.singularity import SingularityEnvironment
 
-from honest_agents.tasks.apptainer import FAKEROOT_STATE
+from honest_agents.tasks.apptainer import FAKEROOT_STATE, definition
 
 IMPORT_PATH = "honest_agents.apptainer_env:ApptainerEnvironment"
 SIF_DIR_ENV = "HONEST_SIF_DIR"
@@ -97,6 +97,11 @@ class ApptainerEnvironment(SingularityEnvironment):
         if not root:
             raise RuntimeError(f"set {SIF_DIR_ENV} to the folder with the task images")
         return Path(root) / f"{Path(self.environment_dir).parent.name}.sif"
+
+    def _resolve_workdir(self) -> str:
+        """The working directory Docker would give: the Dockerfile's last WORKDIR, else `/` (Harbor's Singularity
+        backend assumes `/app`). Read by the same translator that built the image."""
+        return definition(self._dockerfile_path.read_text()).workdir
 
     def _validate_definition(self) -> None:
         if not self._sif_file.exists():
