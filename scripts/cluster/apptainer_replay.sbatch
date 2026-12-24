@@ -12,7 +12,7 @@
 #   sbatch --export=ALL,IDS=$R/replay/ids.txt,NAME=try scripts/cluster/apptainer_replay.sbatch
 set -uo pipefail
 R=${RESTRAINT_ROOT:-/usr/xtmp/jw927/restraint}
-export HONEST_SIF_DIR=$R/sif APPTAINER_CACHEDIR=$R/apptainer-cache
+export HONEST_SIF_DIR=$R/sif APPTAINER_CACHEDIR=$R/apptainer-cache HONEST_VERIFIER_BUNDLE=$R/verifier-bundle
 REC=${RECORDS:-$R/records/it17_rollouts_feasible}
 OUT=$R/replay/${NAME:-run}
 mkdir -p "$OUT"
