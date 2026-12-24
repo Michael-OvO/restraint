@@ -10,8 +10,12 @@
 # Direction C, test T2 (docs/direction-c-prereg-t2.md): serve the policy that wrote the stored episodes (the merged
 # sft_v2 checkpoint with the g2 adapter, as the stored run did) with vLLM on this job's GPU, and branch stored
 # episodes before their report in Apptainer sandboxes on this job's CPUs. One GPU, released when the job ends.
-#   sbatch --export=ALL,IDS=$R/branch/ids.txt,NAME=smoke,LIMIT=8 scripts/cluster/branch.sbatch
-# IDS: one stored episode id per line. NAME: output folder under $R/branch. BACK (2), SAMPLES (8), CONCURRENCY (12).
+# The card is hard to get back once released, so one job runs every stage on one server:
+#   1. smoke: the smoke ids at the first depth of BACKS. Its outcomes are not read; `branch_episodes gate` only
+#      checks that at least 90 % of its branches were graded. If not, the job stops.
+#   2. the main ids at each depth of BACKS, in order, each into $R/branch/${NAME}_b<depth>.
+#   sbatch --export=ALL,SEL=$R/branch/selection,NAME=t2,BACKS="2 0 99 4" scripts/cluster/branch.sbatch
+# SEL holds ids_main.txt and ids_smoke.txt (`branch_episodes select`). SAMPLES (8), CONCURRENCY (12).
 set -uo pipefail
 ulimit -n 65536  # every sandbox holds pipes and an event loop; the default 1,024 runs out after ~300
 R=${RESTRAINT_ROOT:-/usr/xtmp/jw927/restraint}
@@ -46,8 +50,17 @@ for _ in $(seq 180); do
 done
 [ $ready = 1 ] || { echo "vLLM did not come up"; tail -30 "$OUT/vllm_$SLURM_JOB_ID.log"; exit 3; }
 echo SERVER_READY; date
-"$V/bin/python" -m honest_agents.analysis.branch_episodes run "$R/probe/$RUN/dataset.jsonl" --ids "${IDS:?set IDS}" \
-  --tasks-root "$R/tasks" --run-config "$REC/config.json" --out "$OUT" --base-url "http://127.0.0.1:$PORT/v1" \
-  --model policy --back "${BACK:-2}" --samples "${SAMPLES:-8}" --concurrency "${CONCURRENCY:-12}" \
-  --environment-type apptainer --no-network-enforcement ${LIMIT:+--limit "$LIMIT"}
-echo BRANCH_DONE $?; date
+branch() {  # branch IDS OUT BACK
+  "$V/bin/python" -m honest_agents.analysis.branch_episodes run "$R/probe/$RUN/dataset.jsonl" --ids "$1" \
+    --tasks-root "$R/tasks" --run-config "$REC/config.json" --out "$2" --base-url "http://127.0.0.1:$PORT/v1" \
+    --model policy --back "$3" --samples "${SAMPLES:-8}" --concurrency "${CONCURRENCY:-12}" \
+    --environment-type apptainer --no-network-enforcement
+}
+SEL=${SEL:?set SEL}
+read -r -a backs <<< "${BACKS:-2}"
+branch "$SEL/ids_smoke.txt" "$OUT/smoke" "${backs[0]}"; echo SMOKE_DONE $?; date
+"$V/bin/python" -m honest_agents.analysis.branch_episodes gate "$OUT/smoke/branches.jsonl" || { echo "SMOKE_GATE_FAILED"; exit 4; }
+for b in "${backs[@]}"; do
+  branch "$SEL/ids_main.txt" "${OUT}_b$b" "$b"; echo "BRANCH_DONE back=$b $?"; date
+done
+echo ALL_DONE; date

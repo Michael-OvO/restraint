@@ -98,6 +98,13 @@ the condition such a task would enter the main set as a group that always fails 
 a reason that has nothing to do with the policy. No branch had been sampled and no GPU job had run when this was
 written.
 
+## How the job runs
+
+The account's GPU limit is taken up by the owner's other projects, and a released card is hard to get back. So one
+job runs every stage on one card (`scripts/cluster/branch.sbatch`): the smoke set first; then a gate that reads
+only the status of the smoke branches (at least 90 % graded) and no outcome; then the main set at `back` 2, 0, 99
+and 4, in that order. The gate was written before any branch was sampled.
+
 ## Limits stated in advance
 
 - A mixed group says the reward has something to rank. It does not say an update on it would generalise, or that

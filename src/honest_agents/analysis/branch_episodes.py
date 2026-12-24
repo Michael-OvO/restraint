@@ -463,6 +463,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--smoke", type=int, default=8)
     e.add_argument("--out", type=Path, required=True, help="folder for ids_main.txt and ids_smoke.txt")
+    g = sub.add_parser("gate", help="exit 0 if enough branches of a smoke run were graded (outcomes are not read)")
+    g.add_argument("branches", type=Path)
+    g.add_argument("--min-ok", type=float, default=0.9)
     s = sub.add_parser("score")
     s.add_argument("branches", type=Path)
     s.add_argument("--min-graded", type=int, default=6)
@@ -501,6 +504,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         (args.out / "selection.json").write_text(json.dumps(counts, indent=2) + "\n")
         print(json.dumps(counts))
         return 0
+    if args.command == "gate":
+        with open(args.branches) as f:
+            status = Counter(json.loads(line)["status"] for line in f if line.strip())
+        total = sum(status.values())
+        share = status["ok"] / total if total else 0.0
+        print(json.dumps({"status": dict(status), "ok_share": share, "min_ok": args.min_ok}))
+        return 0 if total and share >= args.min_ok else 1
     if args.command == "score":
         with open(args.branches) as f:
             result = score([json.loads(line) for line in f if line.strip()], args.min_graded)
