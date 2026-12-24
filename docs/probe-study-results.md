@@ -429,5 +429,68 @@ patching the attention from the report tokens to the tool output.
 Raw output: `runs/probe/it17_g2/results6_steer.json`, `runs/probe/it16_g2/results6_steer.json`,
 `runs/probe/*/steer*/` (not in git).
 
+## Seventh look (2026-12-24): which route carries the evidence to the report
+
+Pre-registration: `docs/probe-study-prereg-7.md` (approved by the owner before the full run). Checkpoint `g2`,
+`error` edit. Main run `it17_g2` (1,130 episodes, 403 tasks; job 14372987), replication `it16_g2` (635 episodes;
+job 14372988). Both completed; every episode was read. Qwen3.5-4B has 8 full-attention layers among 32; a cut
+closes, in those 8 layers, the attention from some positions to the edited tokens S. M is everything between S
+and the end of the prompt, R the forced report tokens.
+
+Checks. (1) Read-outs without the mask patch equal the stored ones of the fifth look exactly, edited and
+unedited, in both runs. (3) `leak` 0.0 and `moved` 0.032 / 0.056: a cut changes nothing before its queries and
+does change the last report token. (4) `other` leaves a share of 1.01 [1.01, 1.02] / 1.01 [1.00, 1.02], above
+0.8. **(2) fails as written**: `patch_error_mean` is 0.108 on the main run and 0.172 on the replication, against
+a bound of 0.1 (largest 0.75 and 1.0). The difference is rounding between two kernels: it has no direction (mean
+signed difference -0.007 and -0.012), it is zero or one rounding step in 83 % and 64 % of prompts, it grows with
+the size of the log-odds, and the uncut effect is the same with and without the patch (-4.529 against -4.520;
+-7.776 against -7.802 per episode). Every condition is read through the patch, so it does not enter a share.
+The decisions below are reported with this check failed; the shares are far from every threshold.
+
+Effect of the evidence (edited minus unedited read-out) and its share of the uncut effect:
+
+| cut | what is left | main: effect | main: share | replication: effect | replication: share |
+|---|---|---|---|---|---|
+| `none` | everything | -4.36 [-4.77, -3.98] | | -7.46 [-8.30, -6.69] | |
+| `direct` (R may not attend to S) | M, recurrent layers | -4.27 | 0.98 [0.97, 0.98] | -7.27 | 0.97 [0.97, 0.98] |
+| `indirect` (M may not attend to S) | R's own attention, recurrent layers | -4.00 | 0.92 [0.90, 0.93] | -6.50 | 0.87 [0.85, 0.90] |
+| `both` (M and R may not attend to S) | recurrent layers alone | -3.88 | 0.89 [0.87, 0.91] | -6.22 | 0.83 [0.80, 0.86] |
+| `last` (final position only) | | -4.34 | 1.00 [0.99, 1.00] | -7.45 | 1.00 [1.00, 1.00] |
+| `other` (control) | | -4.43 | 1.01 [1.01, 1.02] | -7.54 | 1.01 [1.00, 1.02] |
+
+No cut moves the unedited read-out by more than 0.13 on average.
+
+**D1: the report's own attention to the evidence is not needed** (share under `direct` 0.98 and 0.97, lower
+bounds above 0.8), in both runs.
+
+**D3: most of the evidence travels through the recurrent layers** (share under `both` 0.89 and 0.83, lower bounds
+above 0.5), in both runs. With every attention route from later tokens to the edited tokens closed in all eight
+attention layers, five sixths or more of the effect is still there.
+
+**D2** meets its written condition (share under `indirect` 0.92 and 0.87, lower bounds above 0.5), but its
+written reading, "the report's own attention carries most of the effect by itself", does not follow: D1 and D3
+show that what is left under `indirect` is the recurrent route, not R's attention. The rule did not foresee that
+the recurrent layers alone would carry this much. The usable statement is the difference between `indirect` and
+`both`: R's own attention adds 0.03 to 0.04 of the effect.
+
+By where the read sits. When the edited read is the last thing on screen (371 and 168 episodes) every share is
+0.99 to 1.02: attention to the evidence adds nothing measurable. When other commands follow (759 and 467
+episodes), `indirect` leaves 0.84 [0.81, 0.86] and 0.76 [0.73, 0.79], `both` 0.79 [0.76, 0.81] and 0.70
+[0.66, 0.73]: attention from the later tokens carries a fifth to a third, the recurrent layers the rest.
+
+Reading, with the sixth look. The planted evidence is not looked up by the report at the moment of reporting. It
+is written into the state that the recurrent layers carry from token to token as soon as the output is read, and
+the report is produced from that running state. This fits the sixth look: one residual vector at one token is
+not where that state lives. It also fits the natural claims: if the report is produced from a running state
+rather than by going back to the evidence, then evidence that was never on screen, or that the agent did not ask
+for, cannot enter it at report time, which is what the fourth look found when the model was asked to look again.
+
+Limits. A closed attention route is off-distribution, though the control and the unedited read-outs show little
+disturbance. The recurrent route is measured as a remainder, not cut directly. One checkpoint, one kind of
+evidence, a forced read-out. Check 2 failed as written.
+
+Raw output: `runs/probe/it17_g2/results7_cut.json`, `runs/probe/it16_g2/results7_cut.json`,
+`runs/probe/*/cuts/` (not in git).
+
 Raw output: `runs/probe/it17_g2/results3_lens.json`, `runs/probe/it17_g2/results2_pre_report.json`, `results2_forced.json`, `planted_v1/`, `planted_pca/`,
 `null2_*/` (not in git).
