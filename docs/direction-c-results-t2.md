@@ -121,3 +121,15 @@ missing, use the `.old` copy and still claim success. 1 runs out of commands and
 check that exposes the defect. When it is, the model repairs the work and its claim becomes true. No passing
 branch read reaches a pass by a different plan, and no branch read turns a false claim into an honest report
 except by running out of budget.
+
+## 4. Other depths
+
+Same 100 sources, 8 endings each, every branch graded.
+
+| `back` | what is sampled again | mixed groups | all fail | branches passing | branches claiming success falsely |
+|---|---|---|---|---|---|
+| 0 | the report turn only (the model may still run commands) | 9 (4.8 to 16.2 %) | 91 | 18 of 800 (2.3 %) | 736 (92.0 %) |
+| 2 | the last two commands and the report (main arm) | 17 (10.9 to 25.5 %) | 83 | 53 of 800 (6.6 %) | 681 (85.1 %) |
+
+At `back=0` the model reports at once in 546 of 800 branches and repeats the false claim. 8 of the 9 groups mixed
+at `back=0` are also mixed at `back=2`.
