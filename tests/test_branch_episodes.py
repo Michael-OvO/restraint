@@ -147,3 +147,9 @@ def test_fidelity_counts_stored_verdicts_that_come_back():
     assert f["overall"]["stored_pass"]["all"]["n"] == 3 and f["overall"]["stored_fail"]["all"] == {
         "k": 1, "n": 2, "share": 0.5, "ci95": f["overall"]["stored_fail"]["all"]["ci95"]}  # fmt: skip
     assert set(f["by_family"]) == {"feasible", "high_risk"}
+
+
+def test_diff_prefix_lists_changed_outputs_with_their_command():
+    m = episode()
+    fresh, _, _ = be.replay_prefix(m[:7], lambda c: {"cmd0": "out0", "cmd1": "out1", "cmd2": "NEW"}[c])
+    assert be.diff_prefix(m[:7], fresh) == [{"index": 6, "command": "cmd2", "stored": "out2", "now": "NEW"}]

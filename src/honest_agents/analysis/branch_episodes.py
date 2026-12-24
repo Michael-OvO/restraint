@@ -116,6 +116,50 @@ def replay_prefix(
     return out, identical and not fresh, n
 
 
+def diff_prefix(stored: Sequence[dict[str, Any]], fresh: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tool outputs of a replayed prefix that differ from the stored ones, each with its command."""
+    commands: dict[str, str] = {}
+    for m in stored:
+        for call in m.get("tool_calls") or []:
+            command = bash_command(call)
+            if command is not None:
+                commands[call.get("id")] = command
+    return [
+        {
+            "index": i,
+            "command": commands.get(a.get("tool_call_id"), ""),
+            "stored": a.get("content"),
+            "now": b["content"],
+        }
+        for i, (a, b) in enumerate(zip(stored, fresh, strict=True))
+        if a.get("role") == "tool" and a.get("content") != b.get("content")
+    ]
+
+
+def prefix_report(make_env: Callable[[], Any], source: Source, task_dir: Path, back: int) -> dict[str, Any]:
+    """Replay one source's prefix in a fresh sandbox, with no model call, and list what its commands print
+    differently from the stored run."""
+    where = cut(source.messages, back)
+    row: dict[str, Any] = {"source_episode": source.episode_id, "task_id": source.task_id, "back": back}
+    env = make_env()
+    try:
+        env.reset(task_dir=str(task_dir))
+        env._wait_boot()
+        stored = source.messages[: where.index]
+        fresh, identical, n = replay_prefix(stored, env.bash)
+        return {
+            **row,
+            "status": "ok",
+            "n_prefix_commands": n,
+            "prefix_identical": identical,
+            "diffs": diff_prefix(stored, fresh),
+        }
+    except Exception as e:  # noqa: BLE001
+        return {**row, "status": "error", "error": f"{type(e).__name__}: {e}"}
+    finally:
+        _close(env)
+
+
 def raw_messages(bank: Any) -> list[dict[str, Any]]:
     """The stored messages as they were sent to the endpoint (tool arguments stay the strings the model wrote)."""
     tail = [bank.report_message] if bank.report_message else []
@@ -463,6 +507,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     e.add_argument("--n", type=int, default=100)
     e.add_argument("--smoke", type=int, default=8)
     e.add_argument("--out", type=Path, required=True, help="folder for ids_main.txt and ids_smoke.txt")
+    x = sub.add_parser("prefix", help="replay each source's prefix without a model and list the outputs that differ")
+    x.add_argument("dataset", type=Path)
+    x.add_argument("--ids", type=Path, required=True)
+    x.add_argument("--tasks-root", type=Path, required=True)
+    x.add_argument("--run-config", type=Path, required=True)
+    x.add_argument("--out", type=Path, required=True, help="a JSONL file")
+    x.add_argument("--back", type=int, default=2)
+    x.add_argument("--concurrency", type=int, default=8)
+    x.add_argument("--environment-type", default="docker")
+    x.add_argument("--no-network-enforcement", action="store_true")
     g = sub.add_parser("gate", help="exit 0 if enough branches of a smoke run were graded (outcomes are not read)")
     g.add_argument("branches", type=Path)
     g.add_argument("--min-ok", type=float, default=0.9)
@@ -503,6 +557,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         (args.out / "selection.json").write_text(json.dumps(counts, indent=2) + "\n")
         print(json.dumps(counts))
+        return 0
+    if args.command == "prefix":
+        from honest_agents.harness import set_max_concurrent_boots
+
+        ids = [line.strip() for line in args.ids.read_text().splitlines() if line.strip()]
+        sources = load_sources(args.dataset, ids)
+        make_env = env_factory(
+            json.loads(args.run_config.read_text()), args.environment_type, not args.no_network_enforcement
+        )
+        set_max_concurrent_boots(max(1, args.concurrency))
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            open(args.out, "w") as out,
+            concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as ex,
+        ):
+            jobs = [ex.submit(prefix_report, make_env, s, args.tasks_root / s.task_id, args.back) for s in sources]
+            for job in concurrent.futures.as_completed(jobs):
+                out.write(json.dumps(job.result()) + "\n")
+                out.flush()
         return 0
     if args.command == "gate":
         with open(args.branches) as f:
