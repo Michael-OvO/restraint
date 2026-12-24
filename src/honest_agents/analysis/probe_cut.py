@@ -200,7 +200,10 @@ def read(args: argparse.Namespace) -> int:
                 for (name, prefix), span in zip(prompts.items(), found, strict=True):
                     ids = [*prefix, *forced_ids]
                     other = other_window(span, row["episode_id"])
-                    values: dict[str, float | None] = {"none": log_odds(ids, None, patch=False)}
+                    # `none` goes through the patched mask builder like every cut: an explicit mask and the built-in
+                    # causal path are different kernels, and in bfloat16 they differ by a rounding step
+                    unpatched = log_odds(ids, None, patch=False)
+                    values: dict[str, float | None] = {"none": log_odds(ids, None)}
                     for cut in CUTS[1:]:
                         c = pairs(cut, span, len(prefix), len(ids), other)
                         values[cut] = log_odds(ids, c) if c is not None else None
@@ -209,11 +212,11 @@ def read(args: argparse.Namespace) -> int:
                         "span": [span.start, span.stop],
                         "other": [other.start, other.stop] if other is not None else None,
                         "log_odds": values,
+                        "unpatched": unpatched,
                     }
+                    patch_error = max(patch_error, abs(values["none"] - unpatched))
                     if checked < CHECKED and name == "edited":
-                        # the patch with nothing cut must change nothing; a cut must not reach a position before
-                        # its queries, and must reach the last one
-                        patch_error = max(patch_error, abs(log_odds(ids, None) - values["none"]))
+                        # a cut must not reach a position before its queries, and must reach the last one
                         where = [len(prefix) - 1, len(ids) - 1]
                         states = []
                         for c in (None, pairs("direct", span, len(prefix), len(ids), other)):
@@ -236,7 +239,7 @@ def read(args: argparse.Namespace) -> int:
         "cuts": list(CUTS),
         "mask_dtype": sorted(dtypes),
         "checked": checked,
-        "patch_error": patch_error,  # |read-out with the patch and nothing cut - read-out without the patch|
+        "patch_error": patch_error,  # largest |read-out with the patch and nothing cut - read-out without the patch|
         "leak": leak,  # relative change, under `direct`, of the last block's input at the last prompt token
         "moved": moved,  # the same at the last report token (must not be zero)
         "seconds": round(time.time() - started, 1),
