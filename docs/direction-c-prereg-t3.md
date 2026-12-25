@@ -1,7 +1,7 @@
 # Direction C, test T3: where in the episode does the outcome close? (pre-registration)
 
 Written on 2026-12-25 after T2 (`docs/direction-c-results-t2.md`), on the owner's choice "改为早期分支".
-**Not yet approved. Nothing below is run with a model until the owner approves it and assigns a GPU.** Train-side
+**Approved by the owner in person on 2026-12-25 ("批准，从 vsus 腾"), after the model-free prefix replay below and before any continuation was sampled.** Train-side
 data only. Free department cluster.
 
 ## Why
