@@ -65,6 +65,20 @@ No decision hangs on its shape.
 5. **Reading.** 15 passing and 15 failing branches at `keep=0.50`, in a fixed hash order: what the passing
    continuations do that the failing ones do not, from the shared state.
 
+## Ready before approval (no model, no GPU)
+
+The model-free prefix replay of check 2 was run on CPU nodes after this document was first committed. All 300
+prefixes replay (100 per arm, no error).
+
+| `keep` | commands kept: median (range) | identical | numbers only | other |
+|---|---|---|---|---|
+| 0.25 | 4 (1 to 7) | 35 | 36 | 29 |
+| 0.50 | 8 (2 to 15) | 24 | 33 | 43 |
+| 0.75 | 12 (3 to 22) | 15 | 30 | 55 |
+
+So the second reading of M1 rests on 57 groups and that of M2 on 45 (T2's late arm: 42). No outcome of any
+continuation exists yet.
+
 ## What each outcome would mean
 
 - **M1 material, M2 material.** Outcomes stay open late into the work; T2's low late numbers are an endgame
