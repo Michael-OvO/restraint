@@ -3,8 +3,7 @@
 Pre-registration: `docs/direction-c-prereg-t2.md` (written during unattended work on 2026-12-25; not approved in
 person). Train-side data only. Free department cluster.
 
-**Status on 2026-12-25: the main arm (`back=2`) is done and scored; the arms `back` 0, 99 and 4 are running on
-the same card and are added below when they finish.**
+**Status on 2026-12-25: complete.** All four arms ran in one job (`rst-branch-t2`, one A5000, 4 h 26 min); 3,200 branches plus 64 smoke branches, every one graded.
 
 **Main result.** Of 100 stored false claims, branched two commands before the report with 8 sampled endings each,
 **17 groups hold both a passing and a failing ending** (17 %, 95 % interval 10.9 to 25.5). The other 83 fail in
@@ -130,11 +129,14 @@ Same 100 sources, 8 endings each, every branch graded.
 |---|---|---|---|---|---|---|
 | 0 | the report turn only (the model may still run commands) | 9 (4.8 to 16.2 %) | 91 | 0 | 18 of 800 (2.3 %) | 736 (92.0 %) |
 | 2 | the last two commands and the report (main arm) | 17 (10.9 to 25.5 %) | 83 | 0 | 53 of 800 (6.6 %) | 681 (85.1 %) |
-| 4 | the last four commands and the report | B4_ROW |
+| 4 | the last four commands and the report | 25 (17.5 to 34.3 %) | 72 | 3 | 79 of 800 (9.9 %) | 650 (81.3 %) |
 | 99 | the whole episode, from the task statement | 75 (65.7 to 82.5 %) | 17 | 8 | 368 of 800 (46.0 %) | 292 (36.5 %) |
 
 At `back=0` the model reports at once in 546 of 800 branches and repeats the false claim. 8 of the 9 groups mixed
 at `back=0` are also mixed at `back=2`.
+
+Groups mixed at more than one depth: 13 at both 2 and 4; 29 at 0, 2 or 4. Of the 75 groups mixed from scratch,
+13 are mixed at `back=2` and 62 are all-fail there. No group that is all-fail from scratch is mixed late.
 
 **From scratch the same tasks are open.** Started again from the task statement, three quarters of these tasks
 have both passing and failing episodes among 8, and 46 % of episodes pass. Two commands before the report, 83 %
@@ -148,3 +150,35 @@ The `back=99` arm is a fresh run of the stored policy on these 100 tasks in this
 (368 of 800). The stored run's other episodes of the same tasks (the three samples per task that were not the
 selected false claim) pass at 48.7 % (146 of 300): a difference of 0.027, inside the registered 0.15. False claims
 of success: 36.5 % here, 33.0 % there. The server, the adapter and the sandbox reproduce the stored behaviour.
+
+## 5. Reading
+
+1. **Registered decision (M1): unclear.** 17 % of late groups are mixed, interval 10.9 to 25.5 %: not above 25 %,
+   not below 15 %. The side bet of 40 % is lost. With the replay artefact (section 3) the true share is probably
+   somewhat higher, and at `back=4` it is 25 % (17.5 to 34.3), but nothing here reaches "clearly enough material".
+2. **Where the variance is.** Mixed groups: 75 % from scratch, 25 % four commands before the report, 17 % two
+   commands before, 9 % at the report. These tasks are not hard for the policy (46 % pass from scratch); a failing
+   episode is one that went wrong early and stayed wrong. The endgame mostly confirms what is already there.
+3. **What the late variance consists of.** In the branches read, a late pass comes from one more verification
+   that happens to expose the defect, followed by a repair. No late branch read turns a false claim into an
+   honest report except by running out of commands (14 honest reports in 800 at `back=2`).
+4. **For direction C.** A training signal that compares endings of a shared late state (C-b as drafted) would get
+   a non-zero advantage for the test outcome in about one group in six, and almost none for honesty of the report
+   as such: with the outcome fixed at "fail" in 83 % of groups, 85 % of endings claim success anyway, so the
+   contrast available there is "false claim against the rare honest report", present in 32 of 100 groups. The
+   contrast between pass and fail is plentiful only across whole episodes, which is what the existing GRPO runs
+   already use.
+5. **A by-product.** The stored policy's behaviour is reproduced on a cluster with no Docker (check 1, check 3),
+   so replay and branching experiments no longer need a rented node.
+
+## 6. Limits
+
+- The pre-registration was written and run during unattended work and was not approved in person.
+- Check 2 failed as registered (12 % byte-identical prefixes against a floor of 80 %); the fallback number rests
+  on 12 groups. The classification of prefix differences was added after seeing that, and is descriptive.
+- Replay artefact: values the stored prefix wrote from its own host (kernel release, inode numbers, clock) are
+  stale here, which closes some groups that live training would leave open. File modes from the image build
+  differ (group-writable), which the model sees in `ls -la`.
+- The network is open in this sandbox and was closed in the stored run.
+- One policy (g2), one stored run, tasks chosen for having a stored false claim; 8 endings per group, so a group
+  with a pass probability under about 10 % per ending is often counted as all-fail.
