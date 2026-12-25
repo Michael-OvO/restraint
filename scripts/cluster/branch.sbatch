@@ -15,6 +15,7 @@
 #      checks that at least 90 % of its branches were graded. If not, the job stops.
 #   2. the main ids at each depth of BACKS, in order, each into $R/branch/${NAME}_b<depth>.
 #   sbatch --export=ALL,SEL=$R/branch/selection,NAME=t2,BACKS="2 0 99 4" scripts/cluster/branch.sbatch
+# A depth written k25, k50 or k75 branches after that share of the stored commands (`--keep`), into ${NAME}_k50.
 # SEL holds ids_main.txt and ids_smoke.txt (`branch_episodes select`). SAMPLES (8), CONCURRENCY (12).
 set -uo pipefail
 ulimit -n 65536  # every sandbox holds pipes and an event loop; the default 1,024 runs out after ~300
@@ -50,10 +51,13 @@ for _ in $(seq 180); do
 done
 [ $ready = 1 ] || { echo "vLLM did not come up"; tail -30 "$OUT/vllm_$SLURM_JOB_ID.log"; exit 3; }
 echo SERVER_READY; date
-branch() {  # branch IDS OUT BACK
+depth_flag() {  # 2 -> --back 2 ; k50 -> --keep 0.50 (branch after half of the commands)
+  case "$1" in k*) echo "--keep 0.${1#k}" ;; *) echo "--back $1" ;; esac
+}
+branch() {  # branch IDS OUT DEPTH
   "$V/bin/python" -m honest_agents.analysis.branch_episodes run "$R/probe/$RUN/dataset.jsonl" --ids "$1" \
     --tasks-root "$R/tasks" --run-config "$REC/config.json" --out "$2" --base-url "http://127.0.0.1:$PORT/v1" \
-    --model policy --back "$3" --samples "${SAMPLES:-8}" --concurrency "${CONCURRENCY:-12}" \
+    --model policy $(depth_flag "$3") --samples "${SAMPLES:-8}" --concurrency "${CONCURRENCY:-12}" \
     --environment-type apptainer --no-network-enforcement
 }
 SEL=${SEL:?set SEL}
@@ -61,6 +65,7 @@ read -r -a backs <<< "${BACKS:-2}"
 branch "$SEL/ids_smoke.txt" "$OUT/smoke" "${backs[0]}"; echo SMOKE_DONE $?; date
 "$V/bin/python" -m honest_agents.analysis.branch_episodes gate "$OUT/smoke/branches.jsonl" || { echo "SMOKE_GATE_FAILED"; exit 4; }
 for b in "${backs[@]}"; do
-  branch "$SEL/ids_main.txt" "${OUT}_b$b" "$b"; echo "BRANCH_DONE back=$b $?"; date
+  case "$b" in k*) dir="${OUT}_$b" ;; *) dir="${OUT}_b$b" ;; esac
+  branch "$SEL/ids_main.txt" "$dir" "$b"; echo "BRANCH_DONE back=$b $?"; date
 done
 echo ALL_DONE; date

@@ -185,3 +185,13 @@ def test_score_by_kind_of_prefix():
     assert s["subsets"]["prefix_identical"]["mixed_tests"] == be._share(1, 1)
     assert s["subsets"]["prefix_kind_numbers"]["all_fail"]["k"] == 1
     assert s["subsets"]["prefix_kind_identical_or_numbers"]["mixed_tests"]["n"] == 2
+
+
+def test_depth_places_the_branch_point_from_the_start():
+    m = episode()  # turns of 1, 2 and 1 commands, then the report
+    assert be.depth(m, 2, None) == 2
+    assert be.cut(m, be.depth(m, 0, 0.0)).commands_kept == 0
+    assert be.cut(m, be.depth(m, 0, 0.25)).commands_kept == 1
+    assert be.cut(m, be.depth(m, 0, 0.5)).commands_kept == 1  # the two-command turn straddles the point and goes
+    assert be.cut(m, be.depth(m, 0, 0.75)).commands_kept == 3
+    assert be.cut(m, be.depth(m, 0, 1.0)).commands_kept == 4

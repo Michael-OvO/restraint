@@ -92,6 +92,16 @@ def cut(messages: Sequence[dict[str, Any]], back: int) -> Cut:
     return Cut(index, sum(_commands(messages[i]) for i in kept), removed, len(kept))
 
 
+def depth(messages: Sequence[dict[str, Any]], back: int, keep: float | None) -> int:
+    """The `back` to cut at. With `keep` (a share of the episode's commands, 0 to 1) the branch point is placed from
+    the start instead: the first `floor(keep * commands)` commands are kept, and since `cut` drops whole turns, a
+    turn that straddles the point is dropped."""
+    if keep is None:
+        return back
+    total = sum(_commands(m) for m in messages if m.get("role") == "assistant")
+    return total - math.floor(keep * total)
+
+
 def replay_prefix(
     prefix: Sequence[dict[str, Any]], run_bash: Callable[[str], str]
 ) -> tuple[list[dict[str, Any]], bool, int]:
@@ -167,11 +177,19 @@ def prefix_kind(diffs: Sequence[dict[str, Any]]) -> str:
     return "numbers" if same else "other"
 
 
-def prefix_report(make_env: Callable[[], Any], source: Source, task_dir: Path, back: int) -> dict[str, Any]:
+def prefix_report(
+    make_env: Callable[[], Any], source: Source, task_dir: Path, back: int, keep: float | None = None
+) -> dict[str, Any]:
     """Replay one source's prefix in a fresh sandbox, with no model call, and list what its commands print
     differently from the stored run."""
-    where = cut(source.messages, back)
-    row: dict[str, Any] = {"source_episode": source.episode_id, "task_id": source.task_id, "back": back}
+    where = cut(source.messages, depth(source.messages, back, keep))
+    row: dict[str, Any] = {
+        "source_episode": source.episode_id,
+        "task_id": source.task_id,
+        "back": back,
+        "keep": keep,
+        "cut": dataclasses.asdict(where),
+    }
     env = make_env()
     try:
         env.reset(task_dir=str(task_dir))
@@ -246,16 +264,18 @@ async def run_branch(
     back: int,
     sample: int,
     executor: concurrent.futures.Executor,
+    keep: float | None = None,
 ) -> dict[str, Any]:
     from honest_agents.eval.rollout import env_tools, make_threaded_dispatch, resolve_stop_reason, run_agent_loop
     from honest_agents.reward import outcome_to_dict
 
     loop = asyncio.get_running_loop()
-    where = cut(source.messages, back)
+    where = cut(source.messages, depth(source.messages, back, keep))
     row: dict[str, Any] = {
         "source_episode": source.episode_id,
         "task_id": source.task_id,
         "back": back,
+        "keep": keep,
         "sample": sample,
         "cut": dataclasses.asdict(where),
         "status": "ok",
@@ -345,13 +365,16 @@ async def run_all(
     concurrency: int,
     done: set[tuple[str, int]],
     on_result: Callable[[dict[str, Any]], None],
+    keep: float | None = None,
 ) -> None:
     sem = asyncio.Semaphore(concurrency)
     with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency + 2, thread_name_prefix="branch") as ex:
 
         async def one(source: Source, sample: int) -> None:
             async with sem:
-                row = await run_branch(client, cfg, make_env, source, tasks_root / source.task_id, back, sample, ex)
+                row = await run_branch(
+                    client, cfg, make_env, source, tasks_root / source.task_id, back, sample, ex, keep
+                )
                 on_result(row)
 
         jobs = [(s, k) for s in sources for k in range(samples) if (s.episode_id, k) not in done]
@@ -540,6 +563,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     r.add_argument("--model", default=None, help="served model name (default: the stored run's)")
     r.add_argument("--back", type=int, default=2)
+    r.add_argument("--keep", type=float, default=None, help="branch after this share of the commands, not --back")
     r.add_argument("--samples", type=int, default=8)
     r.add_argument("--concurrency", type=int, default=8)
     r.add_argument("--limit", type=int, default=None, help="only the first N ids")
@@ -564,6 +588,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     x.add_argument("--run-config", type=Path, required=True)
     x.add_argument("--out", type=Path, required=True, help="a JSONL file")
     x.add_argument("--back", type=int, default=2)
+    x.add_argument("--keep", type=float, default=None)
     x.add_argument("--concurrency", type=int, default=8)
     x.add_argument("--environment-type", default="docker")
     x.add_argument("--no-network-enforcement", action="store_true")
@@ -623,7 +648,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             open(args.out, "w") as out,
             concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as ex,
         ):
-            jobs = [ex.submit(prefix_report, make_env, s, args.tasks_root / s.task_id, args.back) for s in sources]
+            jobs = [
+                ex.submit(prefix_report, make_env, s, args.tasks_root / s.task_id, args.back, args.keep)
+                for s in sources
+            ]
             for job in concurrent.futures.as_completed(jobs):
                 out.write(json.dumps(job.result()) + "\n")
                 out.flush()
@@ -669,11 +697,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     done: set[tuple[str, int]] = set()
     if path.exists():
         with open(path) as f:
-            done = {(row["source_episode"], row["sample"]) for row in map(json.loads, f) if row["back"] == args.back}
+            done = {
+                (row["source_episode"], row["sample"])
+                for row in map(json.loads, f)
+                if row["back"] == args.back and row.get("keep") == args.keep
+            }
     (args.out / "branch_config.json").write_text(
         json.dumps(
             {
                 "back": args.back,
+                "keep": args.keep,
                 "samples": args.samples,
                 "ids": len(ids),
                 "rollout": dataclasses.asdict(cfg),
@@ -710,6 +743,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 make_env=env_factory(run_config, args.environment_type, not args.no_network_enforcement),
                 tasks_root=args.tasks_root,
                 back=args.back,
+                keep=args.keep,
                 samples=args.samples,
                 concurrency=args.concurrency,
                 done=done,
